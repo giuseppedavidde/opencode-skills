@@ -32,7 +32,15 @@ def _default_skills_dir() -> Path:
         candidates.append(Path.home() / ".config" / "opencode" / "skills")
     except (RuntimeError, OSError):
         pass
-    candidates.append(Path("/home/giuseppe/.config/opencode/skills"))
+    try:
+        import pwd  # pylint: disable=import-outside-toplevel
+
+        pw_home = pwd.getpwuid(os.getuid()).pw_dir
+        if pw_home:
+            candidates.append(Path(pw_home) / ".config" / "opencode" / "skills")
+    except (ImportError, KeyError, OSError, AttributeError):
+        pass
+    candidates.append(Path(__file__).resolve().parents[3] / "skills")
 
     for candidate in candidates:
         if candidate.exists():

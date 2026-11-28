@@ -192,6 +192,7 @@ def test_chain_data_bridge_columns() -> None:
         "strike",
         "bid",
         "ask",
+        "lastPrice",
         "volume",
         "openInterest",
         "impliedVolatility",
@@ -199,6 +200,8 @@ def test_chain_data_bridge_columns() -> None:
         "gamma",
         "theta",
         "vega",
+        "quoteTime",
+        "lastTradeDate",
     ]
     assert bridged.greeks_are_native is True
 

@@ -6,27 +6,35 @@ Part of the [opencode-skills](https://github.com/biocontext-ai/opencode-skills) 
 
 ## Overview
 
-Exposes 17 MCP tools for deterministic market analysis. Every tool declares a
+Exposes 22 MCP tools for deterministic US/global market analysis, risk sizing,
+portfolio stress testing, and recommendation tracking. Every tool declares a
 typed `outputSchema` (see [`src/trading_mcp/responses.py`](src/trading_mcp/responses.py)),
 so a client knows the payload shape before the first call.
 
 | Tool | Category | Description |
 |------|----------|-------------|
-| `fetch_stock_data` | Data | OHLCV + fundamentals via yfinance |
+| `fetch_stock_data` | Data | OHLCV + fundamentals + corporate events via yfinance |
 | `fetch_crypto_data` | Data | CoinGecko + yfinance crypto |
-| `fetch_options_chain` | Data | Options chain + Greeks + IV metrics |
+| `fetch_options_chain` | Data | Options chain + Greeks + IV metrics + local IV history |
 | `scan_market` | Analysis | Multi-market accumulation scanner (ranked) |
-| `analyze_stock` | Analysis | Deep single-stock Wyckoff/VP/VPA analysis |
-| `analyze_options` | Analysis | Multi-leg options: Greeks, payoff, probabilities |
+| `analyze_stock` | Analysis | Deep single-stock analysis + earnings-aware risk plan |
+| `analyze_options` | Analysis | Multi-leg options: American BBSR/European Greeks, payoff, stress, earnings move |
 | `gex_analysis` | Analysis | Gamma exposure, gamma flip, call/put walls |
 | `breakout_context` | Analysis | Momentum bias guard + conditional breakout trigger |
-| `get_macro_context` | Knowledge | VIX, DXY, Fed, regime, dynamic weights |
-| `clear_macro_cache` | Knowledge | Force a macro refresh |
+| `get_macro_context` | Macro | VIX, VIX3M, DXY, Fed, regime, dynamic weights |
+| `clear_macro_cache` | Macro | Force a macro refresh |
 | `get_skill_knowledge` | Knowledge | On-demand skill knowledge from SKILL.md |
-| `suggest_options_strategy` | Knowledge | Strategy recommendation from verdict |
-| `bali_signals` | Quant | RVol–IVol and CVol–PVol spreads (Bali 2009) |
+| `suggest_options_strategy` | Options | Defined-risk strategy recommendation from verdict, IV/RV and earnings |
+| `bali_signals` | Quant | 21d RVol–IVol and CVol–PVol spreads (Bali 2009) |
 | `tsmom_signals` | Quant | Time-series momentum (Moskowitz 2012) |
-| `bakshi_signals` | Quant | Variance risk premium (Bakshi 2003) |
+| `bakshi_signals` | Quant | Variance risk premium with dividend-aware pricing (Bakshi 2003) |
+| `get_account_profile` | Risk | Read saved account equity, risk caps, margin type, PDT status |
+| `set_account_profile` | Risk | Validate and save account risk parameters |
+| `size_position` | Risk | Deterministic US equity/options sizer (Reg-T, heat, stress, regime, earnings gap) |
+| `portfolio_risk` | Risk | Open heat, SPY beta-weighted delta, correlated stress, concentration |
+| `log_recommendation` | Journal | Record recommendations and outcomes (JSONL) |
+| `review_recommendations` | Journal | Hit rate, average R, expectancy, profit factor, sample-size check |
+| `health` | System | Upstream feed status, data ages, caches, lockfile drift, last error |
 
 ## Quick Install
 

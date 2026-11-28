@@ -101,6 +101,18 @@ TRADING_TOOLS = {
     "suggest_options_strategy",
     "get_skill_knowledge",
     "clear_macro_cache",
+    "gex_analysis",
+    "breakout_context",
+    "bali_signals",
+    "tsmom_signals",
+    "bakshi_signals",
+    "get_account_profile",
+    "set_account_profile",
+    "size_position",
+    "portfolio_risk",
+    "log_recommendation",
+    "review_recommendations",
+    "health",
 }
 
 # Slash-command hints for the skills generated from command/*.md.
@@ -566,13 +578,11 @@ You can start another agent only when you are the top-level agent of the
 session (the user selected you in the agent picker). As a subagent, you cannot
 start another agent. Then, when the opencode instructions below tell you to
 delegate (`task(...)`, `@coder`, `@coder-planner`, `explore`), do the work
-yourself when you can. If you cannot, end your answer with this block, before
-`## VERIFICA`:
+yourself when you can. If you cannot, end your answer with this single-line
+block before `## VERIFICA`:
 
 ```markdown
-## DELEGA
-- agente: <agent name>
-- compito: <the exact task and the data that the agent must have>
+## DELEGA {"agente":"<agent name>","compito":"<exact task and required data>"}
 ```
 
 The caller starts that agent and sends you the result.
@@ -684,7 +694,8 @@ def build_agent(
         lines.append("disable-model-invocation: false")
     if name == "router":
         subagents = [item for item in available if item != name]
-        lines.append(f"agents: {json.dumps(subagents, ensure_ascii=False)}")
+        allowed_agents = [*subagents, "explore"]
+        lines.append(f"agents: {json.dumps(allowed_agents, ensure_ascii=False)}")
         hint = "Describe the task; the router delegates to " + ", ".join(subagents) + "."
         lines.append(f"argument-hint: {json.dumps(hint, ensure_ascii=False)}")
     if enable_hooks and hooks_root is not None and name in {"trade", "coder"}:
@@ -2064,6 +2075,12 @@ def verify_user(options: Options) -> tuple[list[str], list[str]]:
         copilot / "instructions" / "python.instructions.md",
         render_template(VSCODE_SRC / "instructions" / "python.instructions.md", replacements),
         "python instructions",
+        problems,
+    )
+    compare_text(
+        copilot / "instructions" / "browser.instructions.md",
+        render_template(VSCODE_SRC / "instructions" / "browser.instructions.md", replacements),
+        "browser instructions",
         problems,
     )
     if not options.no_mcp:

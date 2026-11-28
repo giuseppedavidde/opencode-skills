@@ -23,24 +23,25 @@ import sys
 
 SHELL_TOOLS = {"execute", "bash", "shell", "runInTerminal"}
 SYSTEM_PIP_RE = re.compile(
-    r"\bsudo\s+pip3?\b"
+    r"\bsudo\s+(?:pip3?|python3?\s+-m\s+pip)\b"
     r"|\bpip3?\s+install\b"
     r"|\bpython3?\s+-m\s+pip\s+install\b",
     re.IGNORECASE,
 )
 VENV_RE = re.compile(
-    r"/bin/pip\b"
+    r"/bin/pip3?\b"
     r"|/bin/activate\b"
     r"|VIRTUAL_ENV"
-    r"|/venv/"
-    r"|trading-mcp-venv",
+    r"|/\.?venv/"
+    r"|trading-mcp-venv"
+    r"|headroom-venv",
 )
 
 REASONS = {
     "trade": (
-        "Usa il virtualenv ~/.local/share/opencode/trading-mcp-venv. "
-        "Non usare il pip di sistema.\n"
-        "Esempio: ~/.local/share/opencode/trading-mcp-venv/bin/pip install <pkg>"
+        "Non usare il pip di sistema né pip install nel venv locked trading-mcp-venv. "
+        "Rilancia ./setup-trading-mcp.sh per il runtime trading oppure usa /tmp/opencode/.venv per script extra.\n"
+        "Esempio: /tmp/opencode/.venv/bin/pip install <pkg>"
     ),
     "coder": (
         "Usa un virtualenv. Riusa /tmp/opencode/.venv o un virtualenv del progetto. "

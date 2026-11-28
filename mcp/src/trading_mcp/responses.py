@@ -45,7 +45,7 @@ from trading_mcp.timeutil import iso, utc_iso
 
 # Bump when a payload shape changes. The contract snapshot in
 # ``docs/contract/tools.json`` records it, and CI fails on drift without a bump.
-CONTRACT_VERSION = "4.0.0"
+CONTRACT_VERSION = "4.1.0"
 
 
 class PayloadModel(BaseModel):
@@ -216,6 +216,12 @@ _EXPORTS: dict[str, str] = {
     "MacroContextResponse": "trading_mcp.responses_market",
     "ClearMacroCacheResponse": "trading_mcp.responses_market",
     "SkillKnowledgeResponse": "trading_mcp.responses_market",
+    "AccountProfileResponse": "trading_mcp.responses_risk",
+    "SizePositionResponse": "trading_mcp.responses_risk",
+    "PortfolioRiskResponse": "trading_mcp.responses_risk",
+    "RecommendationLogResponse": "trading_mcp.responses_risk",
+    "RecommendationReviewResponse": "trading_mcp.responses_risk",
+    "HealthResponse": "trading_mcp.responses_risk",
 }
 
 __all__ = [

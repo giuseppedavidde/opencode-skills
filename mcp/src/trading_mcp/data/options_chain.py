@@ -15,6 +15,8 @@ import pandas as pd
 from pydantic import BaseModel, Field
 from scipy.stats import norm
 
+from trading_mcp.analysis import iv_history
+from trading_mcp.data import market_calendar as mcal
 from trading_mcp.data.provider import data_provider
 from trading_mcp.data.risk_free import get_risk_free_rate
 
@@ -138,11 +140,13 @@ def fetch_options_chain(  # pylint: disable=too-many-locals,too-many-return-stat
     else:
         cached = None
 
-    # Use DataProvider for info (6h TTL) and spot price
+    # Prefer quote layer for spot (data time in as_of), fall back to info/hist.
+    quote = data_provider.get_quote(ticker)
     info = data_provider.get_info(ticker)
-    spot = 0.0
-    if info:
-        spot = info.get("currentPrice", 0.0)
+    spot = float(quote.price) if quote.price is not None else 0.0
+    spot_as_of = quote.as_of if quote.price is not None else None
+    if spot == 0.0 and info:
+        spot = float(info.get("currentPrice") or 0.0)
     if spot == 0.0:
         hist = data_provider.get_hist(ticker, period="5d")
         if not hist.empty:
@@ -167,7 +171,7 @@ def fetch_options_chain(  # pylint: disable=too-many-locals,too-many-return-stat
             return cached
         return _fallback_response(ticker, spot, live_iv, "No options available")
 
-    selected_expiry = _select_expiry(expirations, expiry)
+    selected_expiry = _select_expiry(expirations, expiry, ticker=ticker)
 
     chain = data_provider.get_options_chain(ticker, selected_expiry)
     if chain is None:
@@ -181,12 +185,14 @@ def fetch_options_chain(  # pylint: disable=too-many-locals,too-many-return-stat
     puts_df = chain.puts.copy()
     backend_source = str(getattr(chain, "source", "yfinance") or "yfinance")
     native_greeks = bool(getattr(chain, "greeks_are_native", False))
+    chain_stale = bool(getattr(chain, "stale", False))
 
     # IV metrics on the FULL chain (ratios representative), then trim
     # the returned strike lists to the ATM window (fix A3).
     iv_metrics = _compute_iv_metrics(calls_df, puts_df, spot)
 
-    tte = _time_to_expiry(selected_expiry)
+    tte = _time_to_expiry(selected_expiry, ticker=ticker)
+    dte_days = int(round(tte * 365))
     sigma = live_iv or 0.3
     rate_snapshot = get_risk_free_rate()
     r = rate_snapshot.value
@@ -206,12 +212,26 @@ def fetch_options_chain(  # pylint: disable=too-many-locals,too-many-return-stat
         puts_list = _apply_native_greeks(puts_list, puts_df)
     iv_metrics.update(_iv_quality_metrics(surface, calls_res, puts_res))
 
+    # Persist fresh ~30d ATM IV and enrich with stored 1Y IV rank/percentile
+    atm_iv = iv_metrics.get("atm_iv")
+    ex_today = mcal.exchange_today(ticker)
+    if not chain_stale and atm_iv is not None and 20 <= dte_days <= 45:
+        iv_history.record(ticker, ex_today, float(atm_iv), source=backend_source)
+    rank_info = iv_history.rank(ticker, float(atm_iv) if atm_iv is not None else None, today=ex_today)
+    if rank_info.iv_rank is not None:
+        iv_metrics["iv_rank"] = rank_info.iv_rank
+    if rank_info.iv_percentile is not None:
+        iv_metrics["iv_percentile"] = rank_info.iv_percentile
+    iv_metrics["iv_history_days"] = rank_info.iv_history_days
+    iv_metrics["iv_history_points"] = rank_info.iv_history_points
+
     result = {
         "ticker": ticker,
         "underlying_price": round(spot, 2),
+        "as_of": getattr(chain, "as_of", None) or spot_as_of,
         "expirations": expirations,
         "selected_expiry": selected_expiry,
-        "dte": int(tte * 365),
+        "dte": dte_days,
         "calls": calls_list,
         "puts": puts_list,
         "iv_metrics": iv_metrics,
@@ -337,8 +357,8 @@ def _filter_strike_window(
     return df.iloc[lo:hi]
 
 
-def _select_expiry(expirations: list[str], target: str | None) -> str:
-    today = date.today()
+def _select_expiry(expirations: list[str], target: str | None, *, ticker: str = "US") -> str:
+    today = mcal.exchange_today(ticker)
     parsed = [datetime.strptime(e, "%Y-%m-%d").date() for e in expirations]
 
     if target:
@@ -361,9 +381,9 @@ def _select_expiry(expirations: list[str], target: str | None) -> str:
     return min(future).strftime("%Y-%m-%d")
 
 
-def _time_to_expiry(expiry_str: str) -> float:
+def _time_to_expiry(expiry_str: str, *, ticker: str = "US") -> float:
     expiry_date = datetime.strptime(expiry_str, "%Y-%m-%d").date()
-    today = date.today()
+    today = mcal.exchange_today(ticker)
     days = (expiry_date - today).days
     return max(days, 1) / 365.0
 

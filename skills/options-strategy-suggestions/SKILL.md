@@ -19,33 +19,35 @@ Call: suggest_options_strategy(
     ticker="<TICKER>",
     composite_score=<SCORE>,
     verdict="<VERDICT>",
-    risk_tolerance="medium"
+    risk_tolerance="medium",
+    allow_undefined_risk=False
 )
 ```
-The MCP tool auto-fetches IV rank and applies the strategy matrix.
+The MCP tool reads historical 1Y IV rank (falling back to 30-day IV/RV ratio),
+checks upcoming earnings, and returns **defined-risk structures by default**.
+Any verdict starting with `Avoid` returns `No Entry`.
 
-### Strategy matrix
+### Defined-risk strategy matrix (default: `allow_undefined_risk=False`)
 
-| Verdict | Score | IV Regime | Strategy | DTE |
-|---------|-------|-----------|----------|-----|
-| Long-Term | ≥ 75 | HIGH/NORMAL | Synthetic Long 2:1 | 60-90 |
-| Long-Term | ≥ 70 | any | LEAPS Call | 300+ |
-| Short-Term Bull | any | any | Bull Call Spread | 45-60 |
-| Short-Term Neutral | any | HIGH | Iron Condor | 45 |
-| Short-Term Neutral | any | LOW/NORMAL | Cash-Secured Put | 30-45 |
-| Avoid | any | any | **NO ENTRY** | — |
+| Outlook | Score | IV / RV Regime | Earnings <= 30d | Strategy | Target DTE |
+|---------|-------|----------------|-----------------|----------|------------|
+| Avoid* | any | any | any | **No Entry** | — |
+| Bullish | any | HIGH (`IVR > 70` or `IV/RV >= 1.25`) | No | Bull Put Spread | 30-45 |
+| Bullish | ≥ 70 | LOW / NORMAL | any | LEAPS Call (~0.75-0.80 Δ) | 300+ |
+| Bullish | < 70 or unknown IV | any / earnings | any | Bull Call Spread | 45-60 |
+| Neutral | < 60 | HIGH | No | Iron Condor | 30-45 |
+| Neutral | < 60 | LOW / NORMAL / earnings | any | Long Calendar Spread | 25-35 / 55-75 |
+| Bearish | any | HIGH | No | Bear Call Spread | 30-45 |
+| Bearish | any | LOW / NORMAL / earnings | any | Bear Put Spread | 45-60 |
 
-### Synthetic Long 2:1 rules (only when score ≥ 75)
-- Structure: Sell 2x OTM Put + Buy 1x ATM/OTM Call
-- Put strike: ~10% below spot (use ATR)
-- Call strike: ATM or slightly OTM
-- DTE: 60-90
-- Exit: 50% at +30% gain, 50% at +50% gain
-- Stop: close if stock breaks below VAL
+Undefined-risk structures (`Synthetic Long 2:1`, `Cash-Secured Put`) are only
+proposed when the user explicitly requests undefined risk AND the account
+profile allows it (`allow_undefined_risk=True`).
 
 ## Output
-1. **Strategy name** + structure description
-2. **Rationale** — why this strategy (verdict + IV regime match)
-3. **Suggested strikes** — from spot price and ATR
-4. **Exit plan** — TP, SL, time stop
-5. **Warnings** — earnings, IV crush, assignment risk
+1. **Strategy name** + defined-risk structure description
+2. **Rationale** — verdict, IV rank or IV/RV_30d ratio, earnings window
+3. **Candidate verification** — compare 4-5 expiries with `analyze_options`
+4. **Sizing** — run `size_position` against account profile and portfolio heat
+5. **Exit plan** — 50% credit TP, 1R stop, 21-DTE time stop, earnings rule
+6. **Warnings** — earnings IV crush, ex-dividend assignment, liquidity (limit orders only)

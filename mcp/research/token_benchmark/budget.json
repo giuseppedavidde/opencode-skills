@@ -1,11 +1,11 @@
 {
-  "policy": "Gates for CI. Values are the measured 2026-11-06 baseline plus ~15-20% headroom. Raising a limit is a reviewed change: it is how a payload regression becomes visible instead of silent.",
+  "policy": "Gates for CI. Updated 2026-11-28 after wiring the 7 missing risk-desk, journal and health tools (22 tools total) plus ~10-15% headroom. Raising a limit is a reviewed change so payload or schema regressions stay visible.",
   "max_payload_tokens": {
     "analyze_stock": 1100,
     "scan_market": 1300,
     "bali_signals": 320
   },
-  "max_schema_tokens": 11500,
-  "max_description_tokens": 1200,
-  "max_tools": 17
+  "max_schema_tokens": 21500,
+  "max_description_tokens": 1700,
+  "max_tools": 22
 }

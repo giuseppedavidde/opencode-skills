@@ -622,21 +622,18 @@ def process_ticker(  # pylint: disable=too-many-locals,too-many-branches,too-man
 
         earnings_adj = None
         earnings_days: int | None = None
-        earnings_dates = info.get("earningsDate")
-        if earnings_dates:
-            try:
-                next_earn = earnings_dates[0] if isinstance(earnings_dates, list) else earnings_dates
-                if hasattr(next_earn, "timestamp"):
-                    days_to = int((next_earn.timestamp() - time.time()) / 86400)
-                    earnings_days = days_to
-                else:
-                    days_to = None
+        try:
+            from trading_mcp.data.events import parse_corporate_events  # pylint: disable=import-outside-toplevel
+
+            corp_events = parse_corporate_events(symbol, info, spot=price)
+            if corp_events.next_earnings is not None and corp_events.next_earnings.days_until is not None:
+                earnings_days = max(0, int(np.floor(corp_events.next_earnings.days_until)))
                 iv_rank_val = info.get("impliedVolatility")
                 if iv_rank_val is not None:
                     iv_rank_val = min(100.0, max(0.0, float(iv_rank_val) * 100))
-                earnings_adj = earnings_proximity_adjustment(symbol, days_to, iv_rank_val)
-            except Exception:
-                pass
+                earnings_adj = earnings_proximity_adjustment(symbol, earnings_days, iv_rank_val)
+        except Exception:  # pylint: disable=broad-exception-caught
+            pass
 
         taa_score, taa_d = compute_taa_patterns(hist)
         taa_patterns = get_taa_patterns(hist)

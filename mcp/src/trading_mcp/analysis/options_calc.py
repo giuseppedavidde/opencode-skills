@@ -33,7 +33,7 @@ from typing import Any
 import numpy as np
 from scipy.special import ndtr
 
-from trading_mcp.analysis import event_risk, iv_surface, liquidity, options_market, pricing
+from trading_mcp.analysis import event_risk, iv_history, iv_surface, liquidity, options_market, pricing
 from trading_mcp.analysis.options_market import MarketContext, build_context, check_spot, load_chains
 from trading_mcp.data import market_calendar as mcal
 from trading_mcp.timeutil import iso, utc_now
@@ -416,8 +416,9 @@ def probabilities(valuer: Valuer, payoff: dict[str, Any], smile: iv_surface.Smil
 
 
 def scenario_grid(valuer: Valuer, spot: float, t_h: float,
-                  short_strikes: list[float]) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    """Spot x days-forward grid, spot x IV grid and the standard stress tests."""
+                  short_strikes: list[float],
+                  events: dict[str, Any] | None = None) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+    """Spot x days-forward grid, spot x IV grid and standard + earnings-crush stress tests."""
     days_h = t_h * 365.0
     days = sorted({0.0, round(min(7.0, days_h), 4), round(days_h / 2.0, 4), round(days_h, 4)})
     shifts = [-0.20, -0.10, -0.05, 0.0, 0.05, 0.10, 0.20]
@@ -435,11 +436,29 @@ def scenario_grid(valuer: Valuer, spot: float, t_h: float,
     stress = [
         {"name": "spot -20%", "spot": round(spot * 0.8, 4), "iv_shift_points": 0, "days_forward": 0.0,
          "pnl": _round(valuer.pnl([spot * 0.8], 0.0)[0], 2)},
+        {"name": "spot +20%", "spot": round(spot * 1.2, 4), "iv_shift_points": 0, "days_forward": 0.0,
+         "pnl": _round(valuer.pnl([spot * 1.2], 0.0)[0], 2)},
         {"name": "IV +20 points", "spot": round(spot, 4), "iv_shift_points": 20, "days_forward": 0.0,
          "pnl": _round(valuer.pnl([spot], 0.0, 0.20)[0], 2)},
         {"name": "spot -20% and IV +20 points", "spot": round(spot * 0.8, 4), "iv_shift_points": 20,
          "days_forward": 0.0, "pnl": _round(valuer.pnl([spot * 0.8], 0.0, 0.20)[0], 2)},
+        {"name": "spot +20% and IV -10 points", "spot": round(spot * 1.2, 4), "iv_shift_points": -10,
+         "days_forward": 0.0, "pnl": _round(valuer.pnl([spot * 1.2], 0.0, -0.10)[0], 2)},
     ]
+    if isinstance(events, dict) and events.get("before_horizon"):
+        move_info = events.get("implied_move") or {}
+        move_pct = move_info.get("move_1sd_pct") or move_info.get("expected_abs_move_pct")
+        if move_pct is not None and move_pct > 0:
+            frac = float(move_pct) / 100.0
+            for label, mult in (("down", 1.0 - frac), ("up", 1.0 + frac)):
+                s_ev = spot * mult
+                stress.append({
+                    "name": f"earnings {label} {move_pct:.1f}% and IV -15 pts",
+                    "spot": round(s_ev, 4),
+                    "iv_shift_points": -15,
+                    "days_forward": 0.0,
+                    "pnl": _round(valuer.pnl([s_ev], 0.0, -0.15)[0], 2),
+                })
     for strike in short_strikes:
         legs = [leg for leg in valuer.legs if leg.qty < 0 and leg.strike == strike]
         for leg in legs[:1]:
@@ -825,6 +844,10 @@ def analyze_options_position(  # pylint: disable=too-many-locals,too-many-branch
     probs: dict[str, Any] = {"measure": "risk_neutral", "distribution": None}
     scenarios: dict[str, Any] | None = None
     stress: list[dict[str, Any]] = []
+    structure = _structure(parsed, multiplier)
+    name = classify(parsed)
+    events = event_risk.earnings_block(ctx, ctx.expiry_moment(leg_expiries[-1]), expirations, views)
+    ex_divs = event_risk.ex_dividends_before(ctx, date.fromisoformat(leg_expiries[-1]))
     if valuer.complete or single_expiry:
         payoff = payoff_analysis(valuer, S, t_h, sigma_ref if sigma_ref else 0.5,
                                  sorted({leg.strike for leg in parsed}))
@@ -833,14 +856,25 @@ def analyze_options_position(  # pylint: disable=too-many-locals,too-many-branch
         else:
             probs["note"] = "no implied volatility: probabilities unavailable"
         if include_scenarios and valuer.complete:
-            scenarios, stress = scenario_grid(valuer, S, t_h, short_strikes)
+            scenarios, stress = scenario_grid(valuer, S, t_h, short_strikes, events=events)
     else:
         warnings.append("payoff blocked: a leg that is alive at the horizon has no IV")
 
-    structure = _structure(parsed, multiplier)
-    name = classify(parsed)
-    events = event_risk.earnings_block(ctx, ctx.expiry_moment(leg_expiries[-1]), expirations, views)
-    ex_divs = event_risk.ex_dividends_before(ctx, date.fromisoformat(leg_expiries[-1]))
+    # Record fresh 30d constant-maturity ATM IV into local iv_history store
+    if not any(v.stale for v in views.values()) and spot.usable:
+        cm_iv, _, _ = iv_surface.constant_maturity_iv(list(smiles.values()), days=30.0)
+        iv_to_store = cm_iv if cm_iv is not None else (
+            horizon_smile.atm_iv if horizon_smile is not None and 20.0 <= t_h * 365.0 <= 45.0 else None
+        )
+        if iv_to_store is not None:
+            iv_history.record(
+                ticker,
+                mcal.exchange_today(ticker, moment),
+                iv_to_store,
+                source="analyze_options",
+                now=moment,
+            )
+
     if events.get("before_horizon"):
         flags.append({"flag": "earnings_before_expiry", "severity": "warning", "legs": [],
                       "message": f"earnings {events['next_earnings']['start']} before the last expiry: "

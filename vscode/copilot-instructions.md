@@ -75,10 +75,18 @@ audit event to `~/.config/opencode/stats/gate_events.jsonl`. Policy:
 
 | Final message | Hook action |
 |---|---|
-| Contains `## VERIFICA` | allow |
+| Contains `## VERIFICA`, confidenza >= 60 | allow |
+| Contains `## VERIFICA`, confidenza < 60 | block once per 600 s, log `low_confidence` |
 | Long (>= 600 chars), no block | allow, log `missing_verifica_soft` |
 | Short (< 600 chars), no block | block, ask for the COMPLETE answer |
 | Footer only (< 300 chars) after a long answer | allow, log `verifica_only_followup` |
+
+Additional generated hooks in `{{HOOKS_DIR}}/`: `routing-guard.json`
+(`UserPromptSubmit` + `PreToolUse` category enforcement), `agent-bootstrap.json`
+(`SubagentStart` contract injection), `handoff-digest.json` (`PostToolUse`
+one-line VERIFICA/DELEGA digest), `graphify-reminder.json` (`SessionStart`
+reminder + manifest drift check), and inline `PreToolUse` `agent_guard.py`
+hooks in `trade.agent.md` and `coder.agent.md` (deny system `pip install`).
 
 ## Writing directive (ASD-STE100)
 
@@ -126,7 +134,7 @@ Load a skill by reading `{{SKILLS_DIR}}/<name>/SKILL.md` or by typing
 - `google-chrome` is a wrapper in `~/.local/bin`. It runs Chrome for Testing
   149 from the Playwright cache. It falls back to `brave --headless=new`.
 - Never install Chrome from the AUR. The wrapper is enough.
-- Full rules: `~/.copilot/instructions/browser.instructions.md`.
+- Full rules: `{{INSTRUCTIONS_DIR}}/browser.instructions.md`.
 
 ## Token discipline
 

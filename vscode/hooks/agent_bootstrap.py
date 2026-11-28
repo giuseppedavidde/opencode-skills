@@ -49,8 +49,8 @@ SNIPPETS: dict[str, str] = {
     ),
     "trade": (
         "[trade] Registro: {repo}/trades/positions-ledger.md.\n"
-        "Riusa ~/.local/share/opencode/trading-mcp-venv.\n"
-        "Aggiungi ogni raccomandazione al journal."
+        "Riusa ~/.local/share/opencode/trading-mcp-venv (non usare pip install sul venv locked).\n"
+        "Usa get_account_profile, size_position, portfolio_risk e log_recommendation."
     ),
     "pdf-reader": (
         "[pdf-reader] Usa pdftotext prima.\n"
@@ -65,8 +65,8 @@ SNIPPETS: dict[str, str] = {
 }
 
 PLANNER_SNIPPET = (
-    "[{agent}] Scrivi il piano in {target}/plan-<slug>.md.\n"
-    "Rispondi con il percorso del piano."
+    "[{agent}] Sei in sola lettura: non modificare e non creare file.\n"
+    "Leggi al massimo 3 file target e restituisci inline il piano atomico numerato e i comandi di verifica."
 )
 
 
@@ -152,10 +152,10 @@ def newest_plan(session: str) -> Path | None:
 
 
 def snippet_for(agent: str, repo: str, session: str) -> str:
-    """Return the snippet for `agent` (the last two planner lines include the plan path)."""
+    """Return the snippet for `agent`."""
+    del session
     if agent in ("coder-planner", "vscode-ext-planner"):
-        target = session_state_root() / session
-        return PLANNER_SNIPPET.format(agent=agent, target=target)
+        return PLANNER_SNIPPET.format(agent=agent)
     snippet = SNIPPETS.get(agent)
     if snippet is None:
         return ""
@@ -168,7 +168,7 @@ def build_context(agent: str, repo: str, session: str) -> str:
     snippet = snippet_for(agent, repo, session)
     if snippet:
         lines.append(snippet)
-    if agent == "coder":
+    if agent in ("coder", "vscode-ext"):
         plan = newest_plan(session)
         if plan is not None:
             lines.append(f"Piano: {plan}. Leggilo prima di agire.")

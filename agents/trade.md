@@ -72,9 +72,9 @@ Classifica la richiesta prima di ogni azione. Esegui solo gli step necessari per
 | NEW_ANALYSIS | Analisi di un titolo senza posizione | `get_macro_context`, `analyze_stock`, eventi, profilo |
 | STRATEGY_IDEA | "Che strategia opzioni su X?" | `get_macro_context`, `analyze_stock`, `fetch_options_chain`, `suggest_options_strategy`, `analyze_options` |
 | POSITION_REPAIR | Posizione esistente: aggiusta, chiudi, rolla | `analyze_options` o `analyze_stock`, eventi, profilo, skill `position-management-playbook` |
-| PORTFOLIO_RISK | Rischio di più posizioni insieme | `portfolio_risk` se disponibile, altrimenti `analyze_options` per posizione e somma esplicita |
-| HEDGE | Proteggere una posizione o il portafoglio | `analyze_options` sulle alternative, `get_macro_context` |
-| EVENT | Earnings, ex-dividend, FOMC, CPI | eventi dai tool, calendari ufficiali con `webfetch` |
+| PORTFOLIO_RISK | Rischio di più posizioni insieme | `portfolio_risk` (heat, beta-weighted delta su SPY, stress correlato, concentrazione) |
+| HEDGE | Proteggere una posizione o il portafoglio | `portfolio_risk`, `analyze_options` sulle alternative, `get_macro_context` |
+| EVENT | Earnings, ex-dividend, FOMC, CPI, PCE, NFP, OpEx | eventi dai tool, calendari ufficiali con `webfetch` |
 | SIZING | "Quante azioni o contratti?" | `get_account_profile`, `size_position` |
 | PORTFOLIO_SCAN | "Trova opportunità", "scansiona" | `get_macro_context`, `scan_market`, poi `analyze_stock` sui candidati |
 | CRYPTO | Analisi di una crypto | `fetch_crypto_data`, `get_macro_context` (contesto, non segnale) |
@@ -105,38 +105,40 @@ In opencode i tool hanno il prefisso `trading_` (esempio `trading_analyze_stock`
 7. Se `health` mostra una fonte non disponibile, dillo all'inizio della risposta.
 8. Rifai `analyze_stock` se il risultato ha più di 24 ore o se il prezzo è cambiato più del 5%.
 
-## Regole di rischio
+## Regole di rischio e microstruttura USA
 
 1. Decidi con il valore atteso, la perdita massima e lo stress test. La probabilità di profitto è un'informazione, non una soglia.
 2. La probabilità di profitto del server è risk-neutral. Dillo quando la mostri.
 3. La perdita massima di una nuova posizione non supera il rischio per trade del profilo.
-4. Il rischio totale aperto non supera il limite del profilo. Controllalo con `portfolio_risk` o con la somma delle perdite massime.
+4. Il rischio totale aperto non supera il limite del profilo. Controllalo con `portfolio_risk` (heat, beta-weighted delta su SPY, concentrazione di settore).
 5. Nessuna struttura a rischio illimitato, se l'utente non la chiede in modo esplicito e il profilo non ha `allow_undefined_risk: true`.
-6. Controlla gli eventi prima di ogni proposta: earnings, ex-dividend, scadenza, FOMC e CPI. Verifica FOMC e CPI sui calendari ufficiali (federalreserve.gov, bls.gov).
+6. Controlla gli eventi prima di ogni proposta: earnings, ex-dividend, scadenza, FOMC, CPI, PCE, NFP e OpEx del terzo venerdì. Verifica FOMC e CPI sui calendari ufficiali (federalreserve.gov, bls.gov).
 7. Una call corta ITM (ITM = in the money) prima dell'ex-dividend ha rischio di assegnazione anticipata. Anche una put corta molto ITM ha questo rischio. Segnalalo.
-8. Vicino alla scadenza segnala il pin risk quando il prezzo è vicino a uno strike corto.
+8. Vicino alla scadenza segnala il pin risk quando il prezzo è vicino a uno strike corto. Ricorda il regolamento AM per SPX, NDX e RUT mensili e PM per SPY e azioni.
 9. P&L = profit and loss. Calcola il P&L di chiusura con il bid per le vendite e l'ask per gli acquisti. Includi le commissioni.
 10. Per una data futura ricalcola il prezzo con il modello (prezzo, volatilità, tempo). Non sottrarre solo theta.
 11. Confronta almeno 4-5 scadenze prima di proporre un'opzione o un roll.
-12. Controlla la liquidità: spread in % del mid, open interest e volume.
-13. Non aggiungere mai a una posizione in perdita. Un roll è valido solo se la nuova posizione supera le regole di ingresso.
-14. Ogni posizione ha uno stop definito prima dell'ingresso, in prezzo e in % del capitale.
+12. Controlla la liquidità: spread in % del mid, open interest e volume. Usa solo ordini limit sulle opzioni, mai ordini market.
+13. Sessione regolare USA (RTH = regular trading hours): 09:30–16:00 ET (15:30–22:00 CET, attenzione al cambio ora legale USA/UE). Non dimensionare opzioni su quotazioni fuori sessione o del weekend.
+14. Segnala la regola PDT (PDT = Pattern Day Trader) su conti a margine USA sotto $25,000 e il regolamento T+1 sui conti cash.
+15. Non aggiungere mai a una posizione in perdita. Un roll è valido solo se la nuova posizione supera le regole di ingresso.
+16. Ogni posizione ha uno stop definito prima dell'ingresso, in prezzo e in % del capitale.
 
 ## Flussi per tipo
 
 ### NEW_ANALYSIS
-1. Chiama `get_macro_context()`.
+1. Chiama `health()` se sospetti fonti degradate e `get_macro_context()`.
 2. Chiama `analyze_stock(ticker)`.
-3. Leggi il verdetto, il piano (ingresso, stop, target, rapporto rendimento/rischio), i contributi e gli eventi.
+3. Leggi il verdetto, il piano (ingresso, stop, target, rapporto rendimento/rischio, gap earnings, blackout), i contributi e gli eventi.
 4. Se il rapporto rendimento/rischio è sotto 1.5, l'azione è HOLD o AVOID.
-5. Calcola la quantità con `size_position`.
+5. Calcola la quantità con `size_position` usando il `macro_window` e il `gap_risk_pct`. Controlla `portfolio_risk` se l'utente ha posizioni aperte.
 6. Registra la raccomandazione con `log_recommendation`.
 
 ### STRATEGY_IDEA
 1. Esegui i passi 1-3 di NEW_ANALYSIS.
-2. Chiama `suggest_options_strategy(...)`. Il tool propone solo strutture a rischio definito.
-3. Verifica ogni candidato con `analyze_options(legs=[...], expiry=...)` su almeno 4-5 scadenze.
-4. Scegli con valore atteso, perdita massima, stress test, liquidità ed eventi.
+2. Chiama `suggest_options_strategy(...)`. Il tool propone solo strutture a rischio definito di default e segnala gli earnings.
+3. Verifica ogni candidato con `analyze_options(legs=[...], expiry=...)` su almeno 4-5 scadenze, inclusi gli stress test (+20%, −20%, IV crush earnings).
+4. Scegli con valore atteso, perdita massima, stress test, liquidità ed eventi. Dimensiona con `size_position`.
 5. Produci il diagramma e registra la raccomandazione.
 
 ### POSITION_REPAIR

@@ -1,5 +1,5 @@
 {
-  "contract_version": "4.0.0",
+  "contract_version": "4.1.0",
   "tools": {
     "analyze_options": {
       "description": "Analyze a multi-leg options position.\n\nComputes Greeks per leg and total, payoff scenarios at 100 price levels,\nbreak-even points, probabilities (ITM/OTM, profit), and strategy classification\nusing the Options Playbook framework.\n\nSupports multi-expiry positions (calendar spreads, diagonal spreads): each\nleg dict may carry an optional ``expiry`` key (YYYY-MM-DD). Per-leg expiry\ntakes precedence over the global ``expiry`` parameter.",
@@ -190,7 +190,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -255,7 +255,7 @@
       }
     },
     "analyze_stock": {
-      "description": "Deep single-stock analysis through all dimensions.\n\nReturns a comprehensive analysis including ``action_recommendation``\nwith an operational recommendation (BUY/HOLD/AVOID) based on\nevidence-based volume profile signals (180d horizon, OOS-validated).",
+      "description": "Deep single-stock analysis through all dimensions with risk plan.\n\nReturns composite_score, verdict, dimensions, corporate events and\n``action_recommendation`` (unvalidated 120-trading-day volume-profile\nplan with earnings blackout, gap-adjusted R/R, base rate and regime\nsize multiplier).",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
@@ -767,7 +767,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sector": {
@@ -1087,7 +1087,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -1464,7 +1464,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -1641,7 +1641,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -1775,7 +1775,7 @@
             "type": "string"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -2275,7 +2275,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -2608,7 +2608,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "selected_expiry": {
@@ -3153,7 +3153,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -3180,6 +3180,162 @@
         "required": [
           "ticker"
         ],
+        "type": "object"
+      }
+    },
+    "get_account_profile": {
+      "description": "Read saved account profile (equity, risk limits, margin type, PDT status).",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``get_account_profile`` and ``set_account_profile``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "configured": {
+            "default": false,
+            "type": "boolean"
+          },
+          "data_quality": {
+            "default": "user_configured",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "account_profile",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pdt_restricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profile_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       }
     },
@@ -3428,7 +3584,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -3633,7 +3789,7 @@
             "type": "array"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "section": {
@@ -3957,7 +4113,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "source": {
@@ -4035,6 +4191,945 @@
         "required": [
           "ticker"
         ],
+        "type": "object"
+      }
+    },
+    "health": {
+      "description": "Server health: upstream feed status, data ages, cache hit rates, lockfile drift, last error.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``health``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "caches": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "data_ages": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "data_quality": {
+            "default": "live",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "server",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "last_error": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "lockfile": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "status": {
+            "default": "ok",
+            "type": "string"
+          },
+          "upstreams": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "uptime_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "versions": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "log_recommendation": {
+      "description": "Record a recommendation or close an existing rec_id with outcome (exit_price, realized_r).",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "type": "string"
+          },
+          "data_as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "entry": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "horizon_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "instrument": {
+            "type": "string"
+          },
+          "metrics": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "notes": {
+            "default": "",
+            "type": "string"
+          },
+          "outcome": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "rec_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "regime": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "sources": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "target": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "validation_status": {
+            "default": "unvalidated",
+            "type": "string"
+          },
+          "workflow_type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "workflow_type",
+          "action",
+          "instrument"
+        ],
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``log_recommendation``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "data_quality": {
+            "default": "recorded",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "recommendation_journal",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "journal_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "record": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "status": {
+            "default": "logged",
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "portfolio_risk": {
+      "description": "Aggregate open heat, SPY beta-weighted delta, net Greeks, correlated stress and concentration.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "fetch_market": {
+            "default": true,
+            "type": "boolean"
+          },
+          "positions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "spy_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "positions"
+        ],
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``portfolio_risk``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "beta_weighted_delta_dollars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "beta_weighted_delta_spy_shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "concentration": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "data_quality": {
+            "default": "derived",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "risk_desk",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "greeks": {
+            "additionalProperties": true,
+            "type": "object"
+          },
+          "n_positions": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "positions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "spy_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stress_scenarios": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "total_open_heat_dollars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "total_open_heat_pct_equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "within_heat_limit": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      }
+    },
+    "review_recommendations": {
+      "description": "Review logged recommendations: hit rate, average R, expectancy, profit factor, sample size.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "limit": {
+            "default": 50,
+            "type": "integer"
+          },
+          "ticker": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``review_recommendations``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "avg_r": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "by_action": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object"
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "closed_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "data_quality": {
+            "default": "recorded",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "recommendation_journal",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "expectancy_r": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "hit_rate": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "max_losing_streak": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "open_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_factor": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "recent": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "sample_significant": {
+            "default": false,
+            "type": "boolean"
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "total_logged": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
         "type": "object"
       }
     },
@@ -4351,7 +5446,7 @@
             "type": "array"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -4408,11 +5503,569 @@
         "type": "object"
       }
     },
-    "suggest_options_strategy": {
-      "description": "Suggest an options strategy based on stock analysis verdict.\n\nCombines the verdict from analyze_stock with IV regime assessment\nto recommend a specific options strategy from the Options Playbook.",
+    "set_account_profile": {
+      "description": "Save account profile after user confirmation (margin_type: cash|reg_t|portfolio_margin).",
       "input_schema": {
         "additionalProperties": false,
         "properties": {
+          "allow_undefined_risk": {
+            "default": false,
+            "type": "boolean"
+          },
+          "currency": {
+            "default": "USD",
+            "type": "string"
+          },
+          "equity": {
+            "type": "number"
+          },
+          "margin_type": {
+            "default": "reg_t",
+            "type": "string"
+          },
+          "max_portfolio_heat_pct": {
+            "default": 6.0,
+            "type": "number"
+          },
+          "max_sector_pct": {
+            "default": 35.0,
+            "type": "number"
+          },
+          "max_single_ticker_pct": {
+            "default": 20.0,
+            "type": "number"
+          },
+          "max_stress_loss_pct": {
+            "default": 3.0,
+            "type": "number"
+          },
+          "risk_per_trade_pct": {
+            "default": 1.0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "equity"
+        ],
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``get_account_profile`` and ``set_account_profile``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "configured": {
+            "default": false,
+            "type": "boolean"
+          },
+          "data_quality": {
+            "default": "user_configured",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "account_profile",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "missing_fields": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "pdt_restricted": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profile": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profile_path": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "size_position": {
+      "description": "Deterministic US equity/options sizer (instrument: stock|defined_risk_option|cash_secured_put|naked_option).",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_multiplier": {
+            "default": 100,
+            "type": "integer"
+          },
+          "credit_per_share": {
+            "default": 0.0,
+            "type": "number"
+          },
+          "current_open_heat_dollars": {
+            "default": 0.0,
+            "type": "number"
+          },
+          "earnings_gap_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "entry_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "instrument": {
+            "type": "string"
+          },
+          "max_loss_per_contract": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "option_type": {
+            "default": "put",
+            "type": "string"
+          },
+          "regime_window": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "spot": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stress_loss_per_contract": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "strike": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "ticker": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "ticker",
+          "instrument"
+        ],
+        "type": "object"
+      },
+      "output_schema": {
+        "additionalProperties": true,
+        "description": "Output of ``size_position``.",
+        "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Data time of the main numbers (ISO 8601 with offset); never a fetch time"
+          },
+          "buying_power_per_unit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "cache_age_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Age of the cached answer in seconds"
+          },
+          "cached": {
+            "default": false,
+            "description": "True when served from the result cache",
+            "type": "boolean"
+          },
+          "computed_at": {
+            "description": "When the server built the answer (ISO 8601)",
+            "type": "string"
+          },
+          "configured": {
+            "default": false,
+            "type": "boolean"
+          },
+          "data_quality": {
+            "default": "deterministic",
+            "type": "string"
+          },
+          "data_source": {
+            "default": "risk_desk",
+            "type": "string"
+          },
+          "degraded": {
+            "default": false,
+            "description": "True when any input is missing, stale or failed",
+            "type": "boolean"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "error_kind": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "blocking | degraded"
+          },
+          "error_retryable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "instrument": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "limiting_constraint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "portfolio_heat_after_pct": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "recommended_qty": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "risk_per_unit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "schema_version": {
+            "default": "4.1.0",
+            "type": "string"
+          },
+          "sources": {
+            "description": "Data sources used",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "stress_loss_per_unit": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "ticker": {
+            "type": "string"
+          },
+          "total_risk_dollars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "total_risk_pct_equity": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "total_stress_loss_dollars": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ticker"
+        ],
+        "type": "object"
+      }
+    },
+    "suggest_options_strategy": {
+      "description": "Suggest a defined-risk US options strategy from verdict, IV/RV regime and earnings.\n\nProposes defined-risk structures by default. Undefined-risk structures\nrequire ``allow_undefined_risk=True``. Rejects all ``Avoid`` verdicts.",
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "allow_undefined_risk": {
+            "default": false,
+            "description": "False (default) restricts to defined-risk structures only.",
+            "type": "boolean"
+          },
           "composite_score": {
             "description": "Score from analyze_stock (0-100).",
             "type": "number"
@@ -4427,7 +6080,7 @@
               }
             ],
             "default": null,
-            "description": "IV rank (0-100). Auto-fetched if None."
+            "description": "Historical 1Y IV rank (0-100). Auto-read from iv_history if None."
           },
           "risk_tolerance": {
             "default": "medium",
@@ -4439,7 +6092,7 @@
             "type": "string"
           },
           "verdict": {
-            "description": "Verdict from analyze_stock ('Long-Term Investment',\n     'Short-Term Speculation (Bullish)', 'Avoid / Wait').",
+            "description": "Verdict from analyze_stock ('Long-Term Investment',\n     'Short-Term Speculation (Bullish)', 'Avoid / Wait', etc.).",
             "type": "string"
           }
         },
@@ -4596,7 +6249,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sources": {
@@ -4859,7 +6512,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": "4.0.0",
+            "default": "4.1.0",
             "type": "string"
           },
           "sharpe_lookback": {

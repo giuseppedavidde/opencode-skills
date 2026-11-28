@@ -40,6 +40,12 @@ MINIMAL_PAYLOADS: dict[type, dict[str, Any]] = {
     responses.BaliResult: {"ticker": "AAPL"},
     responses.TSMomResult: {"ticker": "AAPL"},
     responses.BakshiResult: {"ticker": "AAPL"},
+    responses.AccountProfileResponse: {},
+    responses.SizePositionResponse: {"ticker": "AAPL"},
+    responses.PortfolioRiskResponse: {},
+    responses.RecommendationLogResponse: {},
+    responses.RecommendationReviewResponse: {},
+    responses.HealthResponse: {},
 }
 
 
@@ -116,7 +122,7 @@ def test_server_advertises_typed_output_schemas(tmp_path) -> None:
             return await client.list_tools()
 
     tools = asyncio.run(_list())
-    assert len(tools) == 15
+    assert len(tools) == 22
 
     by_name = {tool.name: tool for tool in tools}
     expected = {
@@ -135,6 +141,13 @@ def test_server_advertises_typed_output_schemas(tmp_path) -> None:
         "bali_signals",
         "tsmom_signals",
         "bakshi_signals",
+        "get_account_profile",
+        "set_account_profile",
+        "size_position",
+        "portfolio_risk",
+        "log_recommendation",
+        "review_recommendations",
+        "health",
     }
     assert set(by_name) == expected
 

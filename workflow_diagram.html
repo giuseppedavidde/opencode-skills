@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>opencode-skills: workflow map</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --bg: #0f1720; --panel: #17212c; --line: #2a3644; --text: #dfe7ef; --muted: #8fa1b3;
+    --entry: #e8eef5; --agent: #3b82f6; --router: #f59e0b; --instr: #10b981; --tmpl: #14b8a6;
+    --skill: #a855f7; --ext: #64748b; --global: #eab308;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); display: flex; flex-direction: column; height: 100vh; }
+  header { display: flex; align-items: center; gap: 16px; padding: 10px 16px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  .tabs button, .btn { background: var(--panel); color: var(--text); border: 1px solid var(--line); padding: 6px 12px; border-radius: 6px; cursor: pointer; }
+  .tabs button.active { background: var(--agent); border-color: var(--agent); }
+  .btn:hover, .tabs button:hover { border-color: var(--muted); }
+  input[type=search] { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; width: 220px; }
+  main { flex: 1; display: flex; min-height: 0; }
+  #canvas { flex: 1; position: relative; min-width: 0; }
+  svg { width: 100%; height: 100%; display: block; cursor: grab; user-select: none; }
+  svg.dragging { cursor: grabbing; }
+  aside { width: 400px; border-left: 1px solid var(--line); background: var(--panel); overflow-y: auto; padding: 16px; }
+  aside h2 { margin: 0 0 4px; font-size: 18px; }
+  aside h3 { margin: 18px 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+  aside ul { margin: 0; padding-left: 18px; }
+  aside li { margin: 3px 0; }
+  aside a { color: #7cb7ff; }
+  .badge { display: inline-block; font-size: 11px; padding: 1px 8px; border-radius: 10px; color: #0b1118; font-weight: 600; }
+  .conn { cursor: pointer; color: #7cb7ff; text-decoration: underline dotted; }
+  code { background: #0b1118; padding: 1px 5px; border-radius: 4px; font-size: 12.5px; }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+  .legend label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
+  .swatch { width: 18px; height: 3px; display: inline-block; }
+  .node rect { stroke-width: 1.5; rx: 8; ry: 8; cursor: pointer; transition: opacity .2s; }
+  .node text { font-size: 12.5px; fill: #0b1118; font-weight: 600; pointer-events: none; }
+  .node.dim, .edge.dim { opacity: .12; }
+  .node.hit rect { stroke: #fff; stroke-width: 3; }
+  .edge { fill: none; stroke-width: 1.6; transition: opacity .2s; }
+  .edge.hl { stroke-width: 3.2; }
+  .coltitle { fill: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
+  .steps { display: flex; gap: 8px; align-items: center; margin: 10px 0; }
+  .scenario { padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; margin: 6px 0; cursor: pointer; }
+  .scenario:hover, .scenario.active { border-color: var(--agent); }
+  .steptext { background: #0b1118; border-radius: 6px; padding: 10px; }
+  .hint { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>opencode-skills: workflow map</h1>
+  <div class="tabs">
+    <button id="tabMap" class="active">Map</button>
+    <button id="tabFlows">Scenarios</button>
+  </div>
+  <input id="search" type="search" placeholder="Search (Enter selects)">
+  <button class="btn" id="reset">Reset view</button>
+  <div class="legend" id="legend"></div>
+</header>
+<main>
+  <div id="canvas">
+    <svg id="svg" viewBox="0 0 1560 840">
+      <defs id="defs"></defs>
+      <g id="world">
+        <g id="edges"></g>
+        <g id="nodes"></g>
+      </g>
+    </svg>
+  </div>
+  <aside id="panel"></aside>
+</main>
+
+<script>
+"use strict";
+
+// ---------- Data ----------
+const TYPES = {
+  entry:  { label: "User",             color: "var(--entry)" },
+  router: { label: "Router agent",     color: "var(--router)" },
+  agent:  { label: "Specialist agent", color: "var(--agent)" },
+  global: { label: "Global config",    color: "var(--global)" },
+  instr:  { label: "Plugin / hook",    color: "var(--instr)" },
+  tmpl:   { label: "Command / layer",  color: "var(--tmpl)" },
+  skill:  { label: "Skill",            color: "var(--skill)" },
+  ext:    { label: "MCP / tool / store", color: "var(--ext)" }
+};
+
+const EDGE_TYPES = {
+  handoff:  { label: "Workflow delegation",  color: "#3b82f6", dash: "",     on: true },
+  handback: { label: "Return + ## VERIFICA", color: "#f59e0b", dash: "2 4",  on: false },
+  auto:     { label: "Plugin / hook guard",  color: "#10b981", dash: "6 3",  on: true },
+  reads:    { label: "Command / generates",  color: "#14b8a6", dash: "",     on: true },
+  skill:    { label: "Uses skill",           color: "#a855f7", dash: "",     on: true },
+  ext:      { label: "MCP / tool / store",   color: "#94a3b8", dash: "3 3",  on: true },
+  global:   { label: "Global (all agents)",  color: "#eab308", dash: "1 4",  on: false }
+};
+
+const COLS = [
+  { x: 40,   title: "Entry" },
+  { x: 295,  title: "Routing & global" },
+  { x: 550,  title: "Specialist agents" },
+  { x: 805,  title: "Plugins, hooks & cmds" },
+  { x: 1060, title: "Skills" },
+  { x: 1315, title: "MCP servers & tools" }
+];
+
+const NODES = [
+  // col 0
+  { id: "user", col: 0, type: "entry", label: "User",
+    desc: "Sends requests in OpenCode CLI or VS Code Copilot Chat. Runs slash commands (<code>/read-chunk</code>, <code>/routing-stats</code>, <code>/token-stats</code>) directly.",
+    rules: [
+      "Requests go to @router as the default primary agent.",
+      "Direct specialist selection stays available for small tasks.",
+      "Replies match the user language under ASD-STE100."
+    ] },
+
+  // col 1
+  { id: "router", col: 1, type: "router", label: "@router", file: "agents/router.md",
+    desc: "Primary entry point on <code>opencode-go/deepseek-v4.1-flash#low</code>. Classifies requests with an ordered priority ladder (P0 to P9 plus P4b) and delegates to specialist subagents.",
+    rules: [
+      "edit and write are denied (except research/** and .alice/issues/**).",
+      "Launches up to 4 parallel Task calls for independent objects in one category.",
+      "Asks 1 clarifying question before delegation when 2 strong categories conflict.",
+      "Enforces ## VERIFICA thresholds: >=85 plain summary, 60-84 caveat, 40-59 one retry, <40 ask user.",
+      "Handles P0 exception (pdf-compress), P8 web research, and P9 simple tasks directly.",
+      "Includes the context-store hash path when delegating compressed data."
+    ] },
+  { id: "agentsmd", col: 1, type: "global", label: "config/AGENTS.md", file: "config/AGENTS.md",
+    desc: "Global rules read by every agent in OpenCode. Projected to <code>~/.copilot/copilot-instructions.md</code> for VS Code.",
+    rules: [
+      "Defines multi-agent roles and mandatory ## VERIFICA in the same message as the answer.",
+      "Enforces ASD-STE100, Python virtual environments, and Pydantic + pylint standards.",
+      "Documents Graphify, REA MCP scope, trading skills, PDF skills, and Headroom rules."
+    ] },
+  { id: "ste", col: 1, type: "global", label: "asd-ste100 (all agents)", file: "skills/asd-ste100/SKILL.md",
+    desc: "Mandatory Simplified Technical English writing directive embedded in all agents and trade diagrams. Checked by <code>scripts/ste_conformance.py</code>.",
+    rules: [
+      "Maximum 20 words per procedure sentence and 25 words per description sentence.",
+      "One idea per sentence, maximum 6 sentences per paragraph, active voice, simple tenses.",
+      "Exact numbers with units, abbreviations defined at first use, no idioms or semicolons.",
+      "Code, tool output, JSON, tickers, paths, and quoted document text are exempt."
+    ] },
+  { id: "opencodejson", col: 1, type: "global", label: "config/opencode.json", file: "config/opencode.json",
+    desc: "Central runtime configuration. Sets <code>default_agent: router</code>, <code>subagent_depth: 3</code>, OpenCode Go models, 5 API V2 plugins, permissions, and MCP servers.",
+    rules: [
+      "Uses {env:HOME} placeholders and the ~/.config/opencode/opencode-skills anchor symlink.",
+      "Contains no machine-specific paths.",
+      "Declares MCP servers: headroom, trading, rea, and browse."
+    ] },
+  { id: "vscode_layer", col: 1, type: "tmpl", label: "install.sh / VS Code", file: "install-vscode.py",
+    desc: "Idempotent single installer. Links OpenCode into <code>~/.config/opencode/</code>, builds MCP venvs, and generates the VS Code Copilot harness layer in <code>~/.copilot/</code>.",
+    rules: [
+      "opencode is the single source of truth. Never edit generated ~/.copilot/ files.",
+      "Converts agents/*.md to *.agent.md (with explore allowed on router), commands to slash-only skills, and MCP to mcp-config.json.",
+      "browser.instructions.md loads on-demand via description (no applyTo: ** context bloat).",
+      "Use one scope only (user ~/.copilot/ or workspace .github/) to prevent duplicate loading.",
+      "VS Code subagent depth is 1. @router runs planner-then-executor and ## DELEGA chains."
+    ] },
+
+  // col 2
+  { id: "pdf_reader", col: 2, type: "agent", label: "@pdf_reader", file: "agents/pdf_reader.md",
+    desc: "Priority 0 specialist on <code>deepseek-v4.1-flash</code> (40 steps). Extracts and analyzes PDFs, contracts, invoices, bank statements, and policies.",
+    rules: [
+      "Wins over every other category when a PDF is attached (except pdf-compress, graphify, book-to-skill).",
+      "Never calls read directly on a .pdf file. Runs scripts/pdf_extract.sh with --out.",
+      "Reads extracted text in 150-300 line chunks and cites clause and page numbers.",
+      "Caps confidence at <=60 when OCR text is noisy."
+    ] },
+  { id: "oegk_health", col: 2, type: "agent", label: "@oegk_health", file: "agents/oegk_health.md",
+    desc: "Priority 1 specialist on <code>deepseek-v4.1-flash</code> (40 steps). Answers Austrian ÖGK coverage and personal cost questions for blood tests and specialist exams.",
+    rules: [
+      "Covers 4 paths: Vertragsarzt (EUR 0), Wahlarzt (80% of Pauschbetrag), Privatleistung, Spital.",
+      "Downloads the official ÖGK Pauschbeträge PDF and extracts text per Bundesland.",
+      "Never mixes tariffs across Bundesländer or invents a price without a source and date.",
+      "Loses to attached PDF (P0) and explicit coding (P4)."
+    ] },
+  { id: "trade", col: 2, type: "agent", label: "@trade", file: "agents/trade.md",
+    desc: "Priority 2 specialist on <code>gemini-4-argon#high</code> (1M context, 100 steps). Daily US equities, crypto, and options pre-trade desk: analysis, defined-risk strategies, sizing, SPY beta-weighted portfolio risk, and repair.",
+    rules: [
+      "Classifies into 10 workflows (QUICK_CHECK, NEW_ANALYSIS, STRATEGY_IDEA, POSITION_REPAIR, PORTFOLIO_RISK, SIZING, ...).",
+      "Every price comes from a trading_* MCP tool with as_of timestamp and freshness.",
+      "Capital preservation first: get_account_profile, size_position (Reg-T, PDT, T+1, regime scaling, earnings gap), portfolio_risk (SPY beta-weighted delta & correlated stress), and log_recommendation.",
+      "Defined-risk options only by default; limit orders only; checks US RTH (09:30-16:00 ET), FOMC/CPI/PCE/NFP, OpEx, and earnings IV crush.",
+      "Generates an HTML interactive-trade-diagram whenever a strike, expiry, or entry price is given.",
+      "Delegates custom Python scripts to @coder (or emits ## DELEGA in VS Code)."
+    ] },
+  { id: "graphify_helper", col: 2, type: "agent", label: "@graphify_helper", file: "agents/graphify_helper.md",
+    desc: "Priority 3 specialist on <code>deepseek-v4.1-flash</code> (50 steps). Builds, updates, and queries codebase knowledge graphs with minimal work.",
+    rules: [
+      "Wins over coding keywords when the user requests a graph or codebase map.",
+      "Prefers the fastest path: query existing graph, incremental --update, and --no-viz by default.",
+      "Skips semantic extraction on code-only repos (AST is free) and supports NetworkX fallback."
+    ] },
+  { id: "coder_planner", col: 2, type: "agent", label: "@coder_planner", file: "agents/coder_planner.md",
+    desc: "Priority 4 read-only planner on <code>gemini-4-argon#high</code> (1M context, 15 steps). Produces atomic step plans and verification commands for complex coding tasks.",
+    rules: [
+      "Invoked only when a task touches >=2 files or adds >20 lines of new logic.",
+      "Read-only exploration capped at 3 target files.",
+      "Enforces Python venvs, Pydantic models, type hints, pylint, and pytest in the plan."
+    ] },
+  { id: "coder", col: 2, type: "agent", label: "@coder", file: "agents/coder.md",
+    desc: "Priority 4 executor on <code>deepseek-v4.1-flash</code> (100 steps). Implements features, multi-file refactors, bug fixes, backtests, and custom scripts.",
+    rules: [
+      "Build/modify intent beats all trading keywords (for example: implement a Greeks calculator).",
+      "Runs Phase 1 planning with @coder_planner for >=2 files or >20 lines.",
+      "Uses /tmp/opencode/.venv or trading-mcp-venv. Never runs system pip install.",
+      "Requires real pytest, pylint, mypy, or execution evidence for confidence >=85."
+    ] },
+  { id: "vscode_ext_planner", col: 2, type: "agent", label: "@vscode_ext_planner", file: "agents/vscode_ext_planner.md",
+    desc: "Priority 4b read-only planner on <code>gemini-4-argon#high</code> (1M context, 20 steps). Designs atomic step plans for VS Code extensions.",
+    rules: [
+      "Enforces the Activity Bar WebviewView icon pattern as the default UI.",
+      "Places every new extension inside extensions/<kebab-case> in this repository.",
+      "Specifies manifest contributes, activationEvents, disposables, and test commands."
+    ] },
+  { id: "vscode_ext", col: 2, type: "agent", label: "@vscode_ext", file: "agents/vscode_ext.md",
+    desc: "Priority 4b executor on <code>deepseek-v4.1-flash</code> (100 steps). Implements, tests, packages, and installs VS Code extensions locally.",
+    rules: [
+      "Beats generic coding (P4) when the target is a VS Code extension.",
+      "Calls @vscode_ext_planner for new extensions, >=2 files, or >20 lines.",
+      "Verifies with npx tsc --noEmit, npm test (or xvfb-run), and npx @vscode/vsce ls.",
+      "Packages local .vsix files on request. Never runs vsce publish."
+    ] },
+  { id: "skill_updater", col: 2, type: "agent", label: "@skill_updater", file: "agents/skill_updater.md",
+    desc: "Priority 5 specialist on <code>deepseek-v4.1-flash</code> (15 steps). Updates skills backed by upstream <code>-src</code> git submodules and verifies symlinks.",
+    rules: [
+      "Handles graphify-src, src/book-to-skill-src, quant-mind-src, and karpathy-llm-wiki-src.",
+      "Runs git submodule update --remote --force and checks every skill symlink.",
+      "Applies the Pillow compatibility patch automatically after updating quant-mind-src."
+    ] },
+  { id: "book_to_skill", col: 2, type: "agent", label: "@book-to-skill-agent", file: "agents/book-to-skill-agent.md",
+    desc: "Priority 6 specialist on <code>deepseek-v4.1-flash</code> (80 steps). Converts PDF or EPUB books into structured skills with parallel chapter generation.",
+    rules: [
+      "Wins over @pdf_reader (P0) when the user wants to generate a skill from a book.",
+      "Runs extract.py and auto_detect.py from book-to-skill and book-to-skill-bridge.",
+      "Spawns 2 parallel @explore subagents: Agent A (odd chapters + glossary) and Agent B (even + patterns/cheatsheet/SKILL.md)."
+    ] },
+  { id: "explore", col: 2, type: "agent", label: "@explore (built-in)", file: "config/opencode.json",
+    desc: "Built-in read-only code search subagent on <code>deepseek-v4.1-flash</code>. Also runs parallel chapter generation tasks for <code>@book-to-skill-agent</code>.",
+    rules: [
+      "Not gated by verifica-gate in VS Code (only opencode specialist subagents are gated).",
+      "Used for fast codebase lookups and parallel sub-tasks."
+    ] },
+
+  // col 3
+  { id: "p_verif", col: 3, type: "instr", label: "verifica-gate", file: "plugins/verifica-gate/index.js",
+    desc: "OpenCode API V2 plugin hooking <code>execute.after</code> on subagent and shell tools. Enforces the <code>## VERIFICA</code> contract and tracks token savings.",
+    rules: [
+      "Allows valid ## VERIFICA blocks and long messages >=600 chars (logs missing_verifica_soft).",
+      "Blocks short replies <600 chars missing ## VERIFICA and asks for the complete answer.",
+      "Anchors confidence to real shell exit codes (per task, last-outcome-wins; skips inline snippets).",
+      "Prunes very long task output, appends token-saving footer, and writes gate_events.jsonl."
+    ] },
+  { id: "p_headroom", col: 3, type: "instr", label: "auto-headroom", file: "plugins/auto-headroom/index.js",
+    desc: "OpenCode API V2 compression middleware. Automatically compresses tool output of 800 chars or more before it enters the model context window.",
+    rules: [
+      "Saves raw output verbatim (store format v2) to context-store/<hash>.txt plus <hash>_index.json.",
+      "Passes through trading_* numeric payloads and context_store_reader.py chunks without compression.",
+      "Saves up to 90% of prompt tokens and logs compress events to session_stats.jsonl."
+    ] },
+  { id: "p_graph", col: 3, type: "instr", label: "graphify plugin", file: "plugins/graphify/index.js",
+    desc: "OpenCode API V2 plugin hooking <code>execute.before</code> on shell commands. Injects one reminder per session when <code>graphify-out/graph.json</code> exists.",
+    rules: [
+      "Steers agents to run graphify query instead of grepping raw repository files.",
+      "Runs once per session with zero overhead when no graph exists."
+    ] },
+  { id: "p_rstats", col: 3, type: "instr", label: "routing-stats", file: "plugins/routing-stats/index.js",
+    desc: "OpenCode API V2 telemetry plugin hooking <code>execute.after</code> on subagent calls. Logs live routing and verification metrics.",
+    rules: [
+      "Appends subagent name, prompt snippet, ## VERIFICA flag, confidence, and escalation to routing_events.jsonl.",
+      "Read with the /routing-stats slash command."
+    ] },
+  { id: "p_tps", col: 3, type: "instr", label: "tokens-per-second", file: "plugins/tokens-per-second/index.js",
+    desc: "OpenCode API V2 speed telemetry plugin subscribing to <code>session.step.started</code> and <code>session.step.ended</code>.",
+    rules: [
+      "Calculates tokens/second, output tokens, input tokens, and duration per model and agent.",
+      "Appends JSONL metrics to ~/.config/opencode/stats/tokens_per_second.jsonl."
+    ] },
+  { id: "vsc_hooks", col: 3, type: "instr", label: "VS Code hooks (6)", file: "vscode/README.md",
+    desc: "Six Python Copilot harness hooks generated by <code>install-vscode.py</code> into <code>~/.copilot/hooks/</code> with a sha256 <code>.manifest.json</code>.",
+    rules: [
+      "SessionStart: graphify_reminder.py (plus manifest drift warning).",
+      "UserPromptSubmit + PreToolUse: routing_guard.py keeps agent spawns on category (English + Italian, tech-acronym safe).",
+      "PreToolUse (trade, coder frontmatter): agent_guard.py blocks system pip and sudo python -m pip while allowing .venv binaries.",
+      "SubagentStart: agent_bootstrap.py injects contract, read-only planner reminder, and saved plan path for coder/vscode-ext.",
+      "PostToolUse: handoff_digest.py extracts confidence and single-line or bullet ## DELEGA into 1 line.",
+      "SubagentStop: verifica_gate.py enforces ## VERIFICA and blocks confidence <60 once per 600s."
+    ] },
+  { id: "cmd_chunk", col: 3, type: "tmpl", label: "/read-chunk", file: "command/read-chunk.md",
+    desc: "Slash command (slash-only skill in VS Code) wrapping <code>scripts/context_store_reader.py</code> for selective retrieval by SHA-256 hash.",
+    rules: [
+      "Supports --info, --chunk N (50 lines), --lines A B, and --search pattern.",
+      "Passthrough in auto-headroom so retrieved chunks are never re-compressed."
+    ] },
+  { id: "cmd_rstats", col: 3, type: "tmpl", label: "/routing-stats", file: "command/routing-stats.md",
+    desc: "Slash command running <code>routing-eval/stats_report.py</code> to inspect delegation telemetry.",
+    rules: [
+      "Shows counts per subagent, ## VERIFICA compliance %, mean confidence, and escalations.",
+      "Supports --day YYYY-MM-DD and --json flags."
+    ] },
+  { id: "cmd_tstats", col: 3, type: "tmpl", label: "/token-stats", file: "command/token-stats.md",
+    desc: "Slash command running <code>scripts/token-stats.js</code> to report aggregated Headroom token savings.",
+    rules: [
+      "Computes net token estimate: tokens_saved minus retrieved_bytes / 4.",
+      "Combines session_stats.jsonl, gate_events.jsonl, and context-store sizes."
+    ] },
+
+  // col 4
+  { id: "s_trade_core", col: 4, type: "skill", label: "Trading analysis (5)", file: "skills/stock-crypto-analysis/SKILL.md",
+    desc: "Core market-analysis skill set used by <code>@trade</code>: <code>market-data-fetch</code>, <code>stock-crypto-analysis</code>, <code>options-analysis</code>, <code>options-strategy-suggestions</code>, and <code>market-accumulation-scanner</code>.",
+    rules: [
+      "Backed by deterministic numeric payloads from the Trading MCP server.",
+      "Covers equities, ETFs, crypto, options chains, Greeks, and multi-market scans."
+    ] },
+  { id: "s_trade_play", col: 4, type: "skill", label: "Trading playbooks (12)", file: "skills/position-management-playbook/SKILL.md",
+    desc: "Domain knowledge and playbooks loaded on demand via <code>skill()</code> or <code>get_skill_knowledge</code>: position repair, options playbook, volatility pricing, VPA, Wyckoff 2.0, volume profile, turtle rules, EBTA, quant-mind, WSB pump detect.",
+    rules: [
+      "position-management-playbook is mandatory for every POSITION_REPAIR.",
+      "quant-mind-skill tracks the upstream quant-mind-src submodule."
+    ] },
+  { id: "s_diagram", col: 4, type: "skill", label: "interactive-trade-diagram", file: "skills/interactive-trade-diagram/SKILL.md",
+    desc: "Generates self-contained HTML payoff and risk diagrams from <code>assets/template.html</code> and validates them with <code>scripts/check_diagram.mjs</code>.",
+    rules: [
+      "Required for every @trade answer that names a strike, expiry, or entry price.",
+      "Engine computes break-even, max profit, max loss, and probabilities automatically.",
+      "Copies AVVISO lines from check_diagram.mjs into non_verificato."
+    ] },
+  { id: "s_orch", col: 4, type: "skill", label: "smart-dispatcher & orch", file: "skills/smart-dispatcher/SKILL.md",
+    desc: "Natural-language parallel orchestration pair: <code>smart-dispatcher</code> (CLASSIFY → BUILD → DISPATCH → AGGREGATE) driving <code>subatomic-orchestrator</code> (DISCOVERY → DECOMPOSITION → DISPATCH → AGGREGATION).",
+    rules: [
+      "Splits multi-market, multi-ticker, file, or chapter workloads into parallel chunks.",
+      "Reads orchestrator: frontmatter from target skills or infers split and merge rules."
+    ] },
+  { id: "s_py", col: 4, type: "skill", label: "python-venv & pydantic", file: "skills/python-pydantic/SKILL.md",
+    desc: "Mandatory Python standards: <code>python-venv</code>, <code>python-pydantic</code>, <code>async-python-patterns</code>, and VS Code <code>python.instructions.md</code> (<code>applyTo: **/*.py</code>).",
+    rules: [
+      "Never run pip install on system Python.",
+      "Use Pydantic BaseModel, full type hints, PEP 8, and pylint before proposing code."
+    ] },
+  { id: "s_pdf_comp", col: 4, type: "skill", label: "pdf-compress", file: "skills/pdf-compress/SKILL.md",
+    desc: "PyMuPDF PDF compression skill (<code>compress_pdf.py</code>) with light, balanced, and strong presets. Runs without Ghostscript or qpdf.",
+    rules: [
+      "Handled directly by @router as an explicit exception to Priority 0 (@pdf_reader).",
+      "Keeps the original file if the compressed output is larger."
+    ] },
+  { id: "s_pdf_ing", col: 4, type: "skill", label: "pdf-ingest & pdf-build", file: "skills/pdf-ingest/SKILL.md",
+    desc: "Document extraction and build pair: <code>pdf-ingest</code> (extracts text, tables, and images with OCR fallback) and <code>pdf-build</code> (renders Markdown or HTML to PDF).",
+    rules: [
+      "pdf-ingest feeds both Graphify and Karpathy LLM Wiki pipelines.",
+      "Saves text.md, tables.md, and page images under workflow-specific folders."
+    ] },
+  { id: "s_graph", col: 4, type: "skill", label: "graphify", file: "skills/graphify/SKILL.md",
+    desc: "Knowledge graph skill turning a repository or document folder into <code>graphify-out/graph.json</code> with communities, god nodes, and path queries.",
+    rules: [
+      "Backed by the skills/graphify-src git submodule.",
+      "Uses pdf-ingest when a PDF is present in the corpus."
+    ] },
+  { id: "s_b2s", col: 4, type: "skill", label: "book-to-skill & bridge", file: "skills/book-to-skill-bridge/SKILL.md",
+    desc: "Book extraction and structuring pipeline: <code>book-to-skill</code> (<code>extract.py</code>) wrapped by <code>book-to-skill-bridge</code> (<code>auto_detect.py</code>, batch mode).",
+    rules: [
+      "Backed by the src/book-to-skill-src git submodule.",
+      "Produces chapters/, glossary.md, patterns.md, cheatsheet.md, and SKILL.md."
+    ] },
+  { id: "s_wiki", col: 4, type: "skill", label: "karpathy-llm-wiki", file: "skills/karpathy-llm-wiki/SKILL.md",
+    desc: "Personal knowledge-base workflow compiling raw sources (<code>raw/</code>) into interlinked Markdown articles (<code>wiki/</code>).",
+    rules: [
+      "Backed by the skills/karpathy-llm-wiki-src git submodule.",
+      "Calls pdf-ingest when raw/ contains PDF files."
+    ] },
+  { id: "s_domain", col: 4, type: "skill", label: "Domain & writing skills", file: "skills/opencode-skills-installer/SKILL.md",
+    desc: "Additional specialist skills: writing styles (consulting, scholarly, journalism, encyclopedia), medical/nutrition book skills (Benirschke, Berghella, Creasy-Resnik, Liotta), <code>ponytail-coding</code>, <code>system-info</code>, and <code>opencode-skills-installer</code>.",
+    rules: [
+      "Loaded on demand via skill() in OpenCode or /<name> in VS Code."
+    ] },
+
+  // col 5
+  { id: "mcp_trading", col: 5, type: "ext", label: "Trading MCP (22 tools)", file: "mcp/README.md",
+    desc: "Local editable Python MCP server (contract v4.1.0, locked via <code>mcp/requirements.lock</code>) installed by <code>setup-trading-mcp.sh</code>. Exposes 22 typed tools: market data, American BBSR options pricing, forward-variance earnings moves, GEX, defined-risk strategy selection, account profile, US sizing, SPY beta-weighted portfolio risk, recommendation journal, and live health.",
+    rules: [
+      "Tools have the trading_ prefix in OpenCode and trading/* in VS Code; ToolCallObserver audits every call.",
+      "Results bypass auto-headroom compression so numeric payloads arrive intact.",
+      "analyze_stock enforces 10-day earnings blackout, gap-adjusted R/R, regime scaling, and empirical base rate.",
+      "Every response includes as_of, sources, freshness, degraded, and warnings with zero invented numbers on errors."
+    ] },
+  { id: "mcp_headroom", col: 5, type: "ext", label: "Headroom MCP & store", file: "setup-headroom.sh",
+    desc: "Patched <code>headroom-ai==0.27.0</code> MCP server (<code>headroom_retrieve</code>, <code>headroom_stats</code>) paired with <code>~/.config/opencode/context-store/</code>.",
+    rules: [
+      "Applies scripts/patches/headroom-0.27.0-opencode.patch during setup-headroom.sh.",
+      "In VS Code, replaces the opencode-only auto-headroom plugin via MCP + /read-chunk."
+    ] },
+  { id: "mcp_rea", col: 5, type: "ext", label: "REA MCP", file: "setup-rea-mcp.sh",
+    desc: "Reverse engineering and app analysis MCP server (<code>config/bin/rea-mcp.sh</code>) wrapping the local <code>rea</code> checkout with Node 24 and JADX.",
+    rules: [
+      "Use only for APK decompilation, binary inspection, and static/dynamic app analysis.",
+      "Rebuilds automatically when the rea git HEAD or working tree changes."
+    ] },
+  { id: "mcp_browse", col: 5, type: "ext", label: "browse MCP & web", file: "config/opencode.json",
+    desc: "Interactive real-browser MCP server (<code>~/.local/bin/browse mcp</code>), <code>webfetch</code>, and optional <code>bladebro</code> stealth browser.",
+    rules: [
+      "Used by @router for P8 web research, @trade for FOMC/CPI calendars, and @oegk_health for official ÖGK rules and PDFs."
+    ] },
+  { id: "py_venvs", col: 5, type: "ext", label: "Python venvs", file: "README.md",
+    desc: "Two canonical virtual environments. Never install packages into system Python.",
+    rules: [
+      "~/.local/share/opencode/trading-mcp-venv: locked trading stack (pandas, numpy, scipy, yfinance).",
+      "/tmp/opencode/.venv: shared non-trading venv (routing-eval, ste_conformance.py, pdf-compress)."
+    ] },
+  { id: "pdf_tools", col: 5, type: "ext", label: "pdftotext & OCR", file: "scripts/pdf_extract.sh",
+    desc: "Document extraction script <code>scripts/pdf_extract.sh</code> running <code>pdftotext</code> with automatic <code>pdftoppm</code> + <code>tesseract</code> (<code>deu+eng</code>) OCR fallback.",
+    rules: [
+      "Always pass --out /tmp/opencode/<name>.txt to avoid dumping full PDF text into context.",
+      "Supports --pages A-B and --ocr flags."
+    ] },
+  { id: "vsc_toolchain", col: 5, type: "ext", label: "Node / tsc / vsce", file: "extensions/",
+    desc: "Local Node and TypeScript toolchain plus repository extensions under <code>extensions/</code> (<code>budget-app-manager</code>, <code>ibkr-mexem-portfolio-history</code>, <code>trade-assistant</code>).",
+    rules: [
+      "Runs npx tsc --noEmit, npm test (xvfb-run on headless Linux), and npx @vscode/vsce package.",
+      "Local installation via code --install-extension. Publishing is forbidden."
+    ] },
+  { id: "git_subs", col: 5, type: "ext", label: "Git -src submodules", file: "skills/.skill-versions.json",
+    desc: "Upstream git submodules backing symlinked skills: <code>graphify-src</code>, <code>src/book-to-skill-src</code>, <code>quant-mind-src</code>, and <code>karpathy-llm-wiki-src</code>.",
+    rules: [
+      "Initialized by ./install.sh and updated on demand by @skill_updater."
+    ] },
+  { id: "stats_logs", col: 5, type: "ext", label: "Stats & audit logs", file: "routing-eval/stats_report.py",
+    desc: "Append-only JSONL logs under <code>~/.config/opencode/stats/</code> and <code>~/.headroom/</code>.",
+    rules: [
+      "gate_events.jsonl: write-only forensic log written by verifica-gate (OpenCode and VS Code).",
+      "routing_events.jsonl: delegation telemetry read by /routing-stats.",
+      "tokens_per_second.jsonl: provider throughput per step.",
+      "session_stats.jsonl: Headroom compress and retrieve events read by /token-stats."
+    ] }
+];
+
+const E = (from, to, type, label) => ({ from, to, type, label: label || "" });
+const EDGES = [
+  // User entry & slash commands
+  E("user", "router", "handoff", "request"),
+  E("user", "cmd_chunk", "reads", "/read-chunk"),
+  E("user", "cmd_rstats", "reads", "/routing-stats"),
+  E("user", "cmd_tstats", "reads", "/token-stats"),
+
+  // Router priority ladder delegations
+  E("router", "pdf_reader", "handoff", "P0: attached PDF / document"),
+  E("router", "oegk_health", "handoff", "P1: ÖGK / Austria health"),
+  E("router", "trade", "handoff", "P2: ticker / options / scan (max 4 parallel)"),
+  E("router", "graphify_helper", "handoff", "P3: knowledge graph"),
+  E("router", "coder_planner", "handoff", "P4: atomic plan (VS Code chain)"),
+  E("router", "coder", "handoff", "P4: build / fix / refactor (beats P2)"),
+  E("router", "vscode_ext_planner", "handoff", "P4b: extension plan (VS Code chain)"),
+  E("router", "vscode_ext", "handoff", "P4b: VS Code extension (beats P4)"),
+  E("router", "skill_updater", "handoff", "P5: update -src skill"),
+  E("router", "book_to_skill", "handoff", "P6: book to skill"),
+  E("router", "explore", "handoff", "code search"),
+  E("router", "s_pdf_comp", "skill", "P0 exception: compress PDF directly"),
+  E("router", "s_orch", "skill", "natural-language parallel dispatch"),
+  E("router", "mcp_browse", "ext", "P8: web research / commodity price"),
+  E("router", "mcp_headroom", "ext", "passes context-store hash to subagents"),
+
+  // Subagent-to-subagent chains (OpenCode depth 3; via ## DELEGA in VS Code)
+  E("trade", "coder", "handoff", "custom Python script (or ## DELEGA)"),
+  E("coder", "coder_planner", "handoff", "Phase 1 plan (>=2 files or >20 lines)"),
+  E("coder_planner", "coder", "handback", "atomic step plan"),
+  E("vscode_ext", "vscode_ext_planner", "handoff", "Phase 1 plan (new ext / >=2 files)"),
+  E("vscode_ext_planner", "vscode_ext", "handback", "atomic extension plan"),
+  E("book_to_skill", "explore", "handoff", "2 parallel tasks: odd + even chapters"),
+
+  // Handbacks to router with ## VERIFICA (hidden by default; toggle in legend)
+  E("pdf_reader", "router", "handback", "clauses + ## VERIFICA"),
+  E("oegk_health", "router", "handback", "EUR costs + ## VERIFICA"),
+  E("trade", "router", "handback", "verdict + ## VERIFICA"),
+  E("graphify_helper", "router", "handback", "graph summary + ## VERIFICA"),
+  E("coder_planner", "router", "handback", "atomic plan + ## VERIFICA"),
+  E("coder", "router", "handback", "diff + exit codes + ## VERIFICA"),
+  E("vscode_ext_planner", "router", "handback", "extension plan + ## VERIFICA"),
+  E("vscode_ext", "router", "handback", "build / vsix + ## VERIFICA"),
+  E("skill_updater", "router", "handback", "commits + symlinks + ## VERIFICA"),
+  E("book_to_skill", "router", "handback", "new skill + ## VERIFICA"),
+  E("explore", "router", "handback", "search results"),
+
+  // Config, plugins, hooks, commands & installer
+  E("opencodejson", "p_verif", "auto", "API V2 plugin"),
+  E("opencodejson", "p_headroom", "auto", "API V2 plugin"),
+  E("opencodejson", "p_graph", "auto", "API V2 plugin"),
+  E("opencodejson", "p_rstats", "auto", "API V2 plugin"),
+  E("opencodejson", "p_tps", "auto", "API V2 plugin"),
+  E("opencodejson", "vscode_layer", "reads", "projects MCP + models"),
+  E("agentsmd", "vscode_layer", "reads", "generates copilot-instructions.md"),
+  E("vscode_layer", "vsc_hooks", "reads", "generates 6 hooks + .manifest.json"),
+  E("p_verif", "router", "auto", "checks ## VERIFICA + exit-code anchor"),
+  E("vsc_hooks", "router", "auto", "routing-guard, bootstrap, digest, verifica-gate"),
+  E("vsc_hooks", "coder", "auto", "agent-guard: blocks system pip"),
+  E("vsc_hooks", "trade", "auto", "agent-guard: blocks system pip"),
+  E("p_headroom", "mcp_headroom", "ext", "compress >=800 chars -> context-store"),
+  E("p_verif", "stats_logs", "ext", "writes gate_events.jsonl"),
+  E("p_rstats", "stats_logs", "ext", "writes routing_events.jsonl"),
+  E("p_tps", "stats_logs", "ext", "writes tokens_per_second.jsonl"),
+  E("vsc_hooks", "stats_logs", "ext", "writes gate_events.jsonl (VS Code)"),
+  E("p_graph", "s_graph", "auto", "reminds graphify query before shell"),
+  E("cmd_chunk", "mcp_headroom", "ext", "reads chunks / line ranges by hash"),
+  E("cmd_rstats", "stats_logs", "ext", "reads routing_events.jsonl"),
+  E("cmd_tstats", "stats_logs", "ext", "reads session_stats + gate_events"),
+
+  // Agents & skills
+  E("trade", "s_trade_core", "skill", "scan, stock/crypto, options"),
+  E("trade", "s_trade_play", "skill", "repair, Wyckoff, VPA, volatility"),
+  E("trade", "s_diagram", "skill", "HTML payoff diagram + validator"),
+  E("trade", "s_orch", "skill", "parallel multi-market / ticker"),
+  E("coder", "s_py", "skill", "venv, Pydantic, pylint"),
+  E("coder_planner", "s_py", "skill", "enforces venv & Pydantic in plan"),
+  E("coder", "s_wiki", "skill", "personal wiki workflows"),
+  E("coder", "s_pdf_ing", "skill", "PDF ingest & build"),
+  E("coder", "s_domain", "skill", "writing & domain skills"),
+  E("graphify_helper", "s_graph", "skill", "build, update, query"),
+  E("s_graph", "s_pdf_ing", "skill", "PDF ingest for graphs"),
+  E("s_wiki", "s_pdf_ing", "skill", "PDF ingest for wiki"),
+  E("book_to_skill", "s_b2s", "skill", "extract.py + auto_detect.py"),
+  E("skill_updater", "s_graph", "skill", "updates graphify-src"),
+  E("skill_updater", "s_b2s", "skill", "updates book-to-skill-src"),
+  E("skill_updater", "s_wiki", "skill", "updates karpathy-llm-wiki-src"),
+  E("skill_updater", "s_trade_play", "skill", "updates quant-mind-src + Pillow patch"),
+
+  // Agents & skills -> MCP / tools / stores
+  E("trade", "mcp_trading", "ext", "trading_* MCP (passthrough)"),
+  E("trade", "mcp_browse", "ext", "FOMC / CPI official calendars"),
+  E("trade", "py_venvs", "ext", "trading-mcp-venv"),
+  E("coder", "mcp_rea", "ext", "APK / binary reverse engineering"),
+  E("coder", "mcp_headroom", "ext", "selective context-store retrieval"),
+  E("coder", "py_venvs", "ext", "/tmp/opencode/.venv or trading-mcp-venv"),
+  E("coder", "mcp_browse", "ext", "web / documentation lookup"),
+  E("vscode_ext", "vsc_toolchain", "ext", "tsc, npm test, vsce package, extensions/"),
+  E("vscode_ext_planner", "vsc_toolchain", "ext", "inspects manifest & extensions/"),
+  E("pdf_reader", "pdf_tools", "ext", "scripts/pdf_extract.sh (pdftotext + OCR)"),
+  E("oegk_health", "mcp_browse", "ext", "downloads ÖGK Pauschbeträge PDF"),
+  E("oegk_health", "pdf_tools", "ext", "pdftotext -layout on ÖGK PDF"),
+  E("s_pdf_comp", "py_venvs", "ext", "PyMuPDF in /tmp/opencode/.venv"),
+  E("s_py", "py_venvs", "ext", "venv enforcement"),
+  E("s_trade_core", "mcp_trading", "ext", "backed by Trading MCP"),
+  E("skill_updater", "git_subs", "ext", "git submodule update --remote"),
+
+  // Global rules (hidden by default; toggle in legend)
+  ...NODES.filter(n => n.type === "agent" || n.type === "router").map(n => n.id).flatMap(a => [
+    E("agentsmd", a, "global"), E("ste", a, "global"), E("opencodejson", a, "global")
+  ])
+];
+
+const SCENARIOS = [
+  { title: "Analyze two tickers in parallel (P2)", steps: [
+    { text: "The user asks: 'Analyze AAPL and TSLA'. @router detects two explicit tickers (Priority 2) and verifies they are independent objects in the same category.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router launches 2 parallel Task calls to <b>@trade</b> in one message (maximum 4 parallel tasks per message).", nodes: ["router", "trade"], edges: [["router", "trade"]] },
+    { text: "Each <b>@trade</b> run calls Trading MCP tools (<code>get_macro_context</code>, <code>analyze_stock</code>, <code>size_position</code>). Numeric <code>trading_*</code> payloads bypass auto-headroom compression.", nodes: ["trade", "s_trade_core", "mcp_trading"], edges: [["trade", "s_trade_core"], ["trade", "mcp_trading"], ["s_trade_core", "mcp_trading"]] },
+    { text: "When a trade plan includes an entry price or strike, <b>@trade</b> builds an HTML diagram via <code>interactive-trade-diagram</code> and validates it with <code>check_diagram.mjs</code>.", nodes: ["trade", "s_diagram"], edges: [["trade", "s_diagram"]] },
+    { text: "<b>verifica-gate</b> inspects the <code>## VERIFICA</code> block, appends the token-saving footer, and logs telemetry. With confidence >=85, @router delivers a concise comparison.", nodes: ["trade", "p_verif", "stats_logs", "router"], edges: [["trade", "router"], ["p_verif", "router"], ["p_verif", "stats_logs"]] }
+  ]},
+  { title: "Repair an options position with low-confidence retry", steps: [
+    { text: "The user asks what to do with an NVDA 180 call expiring in 9 DTE. Explicit ticker, option, and DTE match Priority 2.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router delegates the position repair to <b>@trade</b> with strike, expiry, and DTE details.", nodes: ["router", "trade"], edges: [["router", "trade"]] },
+    { text: "<b>@trade</b> loads <code>position-management-playbook</code>, runs <code>analyze_options</code> across 4-5 expiries, checks FOMC/CPI calendars, and builds the interactive payoff diagram.", nodes: ["trade", "s_trade_play", "s_diagram", "mcp_trading", "mcp_browse"], edges: [["trade", "s_trade_play"], ["trade", "s_diagram"], ["trade", "mcp_trading"], ["trade", "mcp_browse"]] },
+    { text: "If a stale chain drops confidence into the 40-59 band, <b>@router</b> re-delegates once to <b>@trade</b> with the gap from <code>non_verificato</code>. Then it summarizes with a caveat.", nodes: ["trade", "p_verif", "router"], edges: [["trade", "router"], ["p_verif", "router"], ["router", "trade"]] }
+  ]},
+  { title: "Implement a Greeks module (P4 beats P2)", steps: [
+    { text: "The user asks: 'Implement a module that computes option Greeks'. The build verb plus code object ('module') beats the trading word 'Greeks'.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "Because the task adds more than 20 lines of new logic, <b>@coder</b> (or @router in VS Code) starts Phase 1 with <b>@coder_planner</b> (Gemini 4 Argon, 1M context).", nodes: ["router", "coder", "coder_planner"], edges: [["router", "coder"], ["coder", "coder_planner"]] },
+    { text: "<b>@coder_planner</b> inspects at most 3 target files read-only and returns an atomic step plan enforcing Python venv and Pydantic standards.", nodes: ["coder_planner", "s_py", "coder"], edges: [["coder_planner", "s_py"], ["coder_planner", "coder"]] },
+    { text: "<b>@coder</b> implements each step, activates the correct virtual environment, and runs <code>pytest</code> and <code>pylint</code>.", nodes: ["coder", "s_py", "py_venvs"], edges: [["coder", "s_py"], ["coder", "py_venvs"], ["s_py", "py_venvs"]] },
+    { text: "<b>verifica-gate</b> anchors confidence to the real shell exit codes (last-outcome-wins) and writes <code>gate_events.jsonl</code>. @router summarizes the diff and test results.", nodes: ["coder", "p_verif", "stats_logs", "router"], edges: [["coder", "router"], ["p_verif", "router"], ["p_verif", "stats_logs"]] }
+  ]},
+  { title: "Build and package a VS Code extension (P4b)", steps: [
+    { text: "The user asks to create a VS Code extension with a TreeView and command. Priority 4b beats generic coding (Priority 4).", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "<b>@vscode_ext</b> (or @router in VS Code) invokes <b>@vscode_ext_planner</b> for a new extension or multi-file change.", nodes: ["router", "vscode_ext", "vscode_ext_planner"], edges: [["router", "vscode_ext"], ["vscode_ext", "vscode_ext_planner"]] },
+    { text: "<b>@vscode_ext_planner</b> inspects <code>extensions/</code> and writes an atomic plan with Activity Bar WebviewView, manifest keys, and exact test commands.", nodes: ["vscode_ext_planner", "vsc_toolchain", "vscode_ext"], edges: [["vscode_ext_planner", "vsc_toolchain"], ["vscode_ext_planner", "vscode_ext"]] },
+    { text: "<b>@vscode_ext</b> creates the extension under <code>extensions/&lt;kebab-case&gt;</code>, runs <code>npx tsc --noEmit</code>, <code>npm test</code>, and <code>npx @vscode/vsce ls</code>, and packages a local VSIX. It never publishes.", nodes: ["vscode_ext", "vsc_toolchain", "router"], edges: [["vscode_ext", "vsc_toolchain"], ["vscode_ext", "router"]] }
+  ]},
+  { title: "Analyze an attached PDF contract (P0)", steps: [
+    { text: "The user attaches a contract PDF and asks for termination clauses. Priority 0 wins over every other category.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router delegates to <b>@pdf_reader</b> with the file path and specific question.", nodes: ["router", "pdf_reader"], edges: [["router", "pdf_reader"]] },
+    { text: "<b>@pdf_reader</b> never calls <code>read</code> on a raw PDF. It runs <code>scripts/pdf_extract.sh --out</code> (<code>pdftotext</code> with <code>tesseract</code> OCR fallback) and reads the text in 150-300 line chunks.", nodes: ["pdf_reader", "pdf_tools"], edges: [["pdf_reader", "pdf_tools"]] },
+    { text: "<b>@pdf_reader</b> cites clause and page numbers and returns <code>## VERIFICA</code>. If OCR text is noisy (confidence 60-84), @router adds one caveat sentence.", nodes: ["pdf_reader", "p_verif", "router"], edges: [["pdf_reader", "router"], ["p_verif", "router"]] }
+  ]},
+  { title: "Compress a PDF directly (P0 exception)", steps: [
+    { text: "The user asks to compress a 40 MB PDF. Compression is an explicit exception to Priority 0: @router does not delegate to @pdf_reader.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router loads the <b>pdf-compress</b> skill directly and runs <code>compress_pdf.py</code> (PyMuPDF) inside <code>/tmp/opencode/.venv</code>.", nodes: ["router", "s_pdf_comp", "py_venvs"], edges: [["router", "s_pdf_comp"], ["s_pdf_comp", "py_venvs"]] },
+    { text: "The script keeps the original file if the output is larger. @router reports exact before and after sizes in MB.", nodes: ["router", "s_pdf_comp"], edges: [["router", "s_pdf_comp"]] }
+  ]},
+  { title: "Check Austrian ÖGK coverage and cost (P1)", steps: [
+    { text: "The user asks how much an MRI or blood panel costs in Austria with ÖGK. Priority 1 wins over trading, web research, and simple tasks.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router delegates to <b>@oegk_health</b> with the exam name, Bundesland, and care path.", nodes: ["router", "oegk_health"], edges: [["router", "oegk_health"]] },
+    { text: "<b>@oegk_health</b> downloads the official ÖGK Pauschbeträge PDF, extracts text with <code>pdftotext -layout</code>, and computes <code>min(0.80 x Pauschbetrag, invoice)</code> for the exact Bundesland.", nodes: ["oegk_health", "mcp_browse", "pdf_tools"], edges: [["oegk_health", "mcp_browse"], ["oegk_health", "pdf_tools"]] },
+    { text: "<b>@oegk_health</b> returns the EUR cost table, official URLs with date, and <code>## VERIFICA</code> to @router.", nodes: ["oegk_health", "p_verif", "router"], edges: [["oegk_health", "router"], ["p_verif", "router"]] }
+  ]},
+  { title: "Build or query a codebase graph (P3)", steps: [
+    { text: "The user asks for a knowledge graph or code map of a repository. Priority 3 beats coding keywords.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router delegates to <b>@graphify_helper</b>.", nodes: ["router", "graphify_helper"], edges: [["router", "graphify_helper"]] },
+    { text: "<b>@graphify_helper</b> checks <code>graphify-out/graph.json</code> and takes the fastest path: <code>graphify query</code>, incremental <code>--update --no-viz</code>, or a full build using <code>pdf-ingest</code> for PDFs.", nodes: ["graphify_helper", "s_graph", "s_pdf_ing"], edges: [["graphify_helper", "s_graph"], ["s_graph", "s_pdf_ing"]] },
+    { text: "In future sessions, the <b>graphify plugin</b> injects one reminder before shell calls so agents query the graph instead of grepping raw files.", nodes: ["p_graph", "s_graph", "graphify_helper", "router"], edges: [["p_graph", "s_graph"], ["graphify_helper", "router"]] }
+  ]},
+  { title: "Convert a book into a skill in parallel (P6)", steps: [
+    { text: "The user attaches a PDF or EPUB book and asks to generate a skill. Priority 6 beats Priority 0 (@pdf_reader).", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router delegates to <b>@book-to-skill-agent</b> (80 steps).", nodes: ["router", "book_to_skill"], edges: [["router", "book_to_skill"]] },
+    { text: "<b>@book-to-skill-agent</b> runs <code>extract.py</code> and <code>auto_detect.py</code> from <code>book-to-skill & bridge</code> to extract text and chapter headings.", nodes: ["book_to_skill", "s_b2s"], edges: [["book_to_skill", "s_b2s"]] },
+    { text: "<b>@book-to-skill-agent</b> spawns 2 parallel <b>@explore</b> subagents: Agent A writes odd chapters + <code>glossary.md</code>; Agent B writes even chapters + <code>patterns.md</code> + <code>cheatsheet.md</code> + <code>SKILL.md</code>.", nodes: ["book_to_skill", "explore"], edges: [["book_to_skill", "explore"]] },
+    { text: "<b>@book-to-skill-agent</b> verifies every chapter file and index entry, then returns the skill path and <code>## VERIFICA</code> to @router.", nodes: ["book_to_skill", "p_verif", "router"], edges: [["book_to_skill", "router"], ["p_verif", "router"]] }
+  ]},
+  { title: "Update a -src submodule skill (P5)", steps: [
+    { text: "The user asks to update a symlinked skill such as graphify or quant-mind. Priority 5 matches skill maintenance.", nodes: ["user", "router"], edges: [["user", "router"]] },
+    { text: "@router delegates to <b>@skill_updater</b> with the target skill name.", nodes: ["router", "skill_updater"], edges: [["router", "skill_updater"]] },
+    { text: "<b>@skill_updater</b> runs <code>git submodule update --remote --force</code> on the matching <code>-src</code> submodule, checks every symlink, and applies the Pillow patch for <code>quant-mind-src</code>.", nodes: ["skill_updater", "git_subs", "s_graph", "s_trade_play"], edges: [["skill_updater", "git_subs"], ["skill_updater", "s_graph"], ["skill_updater", "s_trade_play"]] },
+    { text: "<b>@skill_updater</b> reports old and new commit hashes, symlink status, and <code>## VERIFICA</code> to @router.", nodes: ["skill_updater", "p_verif", "router"], edges: [["skill_updater", "router"], ["p_verif", "router"]] }
+  ]},
+  { title: "Token compression, retrieval & telemetry", steps: [
+    { text: "When any tool output reaches 800 chars (except <code>trading_*</code> and <code>context_store_reader.py</code>), <b>auto-headroom</b> saves the verbatim file to <code>context-store/&lt;hash&gt;.txt</code> and returns a compact preview.", nodes: ["opencodejson", "p_headroom", "mcp_headroom"], edges: [["opencodejson", "p_headroom"], ["p_headroom", "mcp_headroom"]] },
+    { text: "@router passes the context-store hash path to subagents so they retrieve exact chunks without re-paying prompt tokens.", nodes: ["router", "mcp_headroom", "coder"], edges: [["router", "mcp_headroom"], ["router", "coder"], ["coder", "mcp_headroom"]] },
+    { text: "The user or agent runs <code>/read-chunk &lt;hash&gt;</code> to inspect metadata, chunks, line ranges, or search matches.", nodes: ["user", "cmd_chunk", "mcp_headroom"], edges: [["user", "cmd_chunk"], ["cmd_chunk", "mcp_headroom"]] },
+    { text: "<b>routing-stats</b>, <b>tokens-per-second</b>, and <b>verifica-gate</b> write JSONL telemetry. Run <code>/routing-stats</code> and <code>/token-stats</code> to inspect routing health and net token savings.", nodes: ["user", "cmd_rstats", "cmd_tstats", "p_rstats", "p_tps", "p_verif", "stats_logs"], edges: [["user", "cmd_rstats"], ["user", "cmd_tstats"], ["cmd_rstats", "stats_logs"], ["cmd_tstats", "stats_logs"], ["p_rstats", "stats_logs"], ["p_tps", "stats_logs"], ["p_verif", "stats_logs"]] }
+  ]},
+  { title: "Sync and enforce the VS Code Copilot layer", steps: [
+    { text: "<code>./install.sh</code> runs <code>install-vscode.py --target user</code>. It reads <code>config/opencode.json</code> and <code>config/AGENTS.md</code> as the single source of truth.", nodes: ["opencodejson", "agentsmd", "vscode_layer"], edges: [["opencodejson", "vscode_layer"], ["agentsmd", "vscode_layer"]] },
+    { text: "The installer generates <code>~/.copilot/agents/*.agent.md</code>, slash-only command skills, <code>mcp-config.json</code>, and 6 Python hooks plus <code>.manifest.json</code>.", nodes: ["vscode_layer", "vsc_hooks"], edges: [["vscode_layer", "vsc_hooks"]] },
+    { text: "At runtime, <b>VS Code hooks</b> run routing-guard, agent-bootstrap, handoff-digest, verifica-gate, graphify-reminder, and per-agent pip guards on <code>@trade</code> and <code>@coder</code>.", nodes: ["vsc_hooks", "router", "coder", "trade", "stats_logs"], edges: [["vsc_hooks", "router"], ["vsc_hooks", "coder"], ["vsc_hooks", "trade"], ["vsc_hooks", "stats_logs"]] },
+    { text: "Because VS Code subagent depth is 1, <b>@router</b> runs planner-then-executor chains sequentially (<code>@coder_planner</code> then <code>@coder</code>) and follows any <code>## DELEGA</code> block returned by a subagent.", nodes: ["router", "coder_planner", "coder", "vscode_ext_planner", "vscode_ext"], edges: [["router", "coder_planner"], ["router", "coder"], ["router", "vscode_ext_planner"], ["router", "vscode_ext"]] }
+  ]}
+];
+
+// ---------- Layout ----------
+const NODE_W = 204, NODE_H = 38, TOP = 72, BOTTOM = 816;
+const byId = {};
+NODES.forEach(n => { byId[n.id] = n; });
+COLS.forEach((c, ci) => {
+  const list = NODES.filter(n => n.col === ci);
+  const span = BOTTOM - TOP - NODE_H;
+  const gap = list.length > 1 ? Math.min(78, span / (list.length - 1)) : 0;
+  const start = TOP + (span - gap * (list.length - 1)) / 2;
+  list.forEach((n, i) => { n.x = c.x; n.y = start + i * gap; });
+});
+
+// ---------- Rendering ----------
+const SVGNS = "http://www.w3.org/2000/svg";
+const svg = document.getElementById("svg");
+const world = document.getElementById("world");
+const gEdges = document.getElementById("edges");
+const gNodes = document.getElementById("nodes");
+const defs = document.getElementById("defs");
+const panel = document.getElementById("panel");
+const mk = (tag, attrs) => {
+  const el = document.createElementNS(SVGNS, tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => el.setAttribute(k, v));
+  return el;
+};
+
+Object.entries(EDGE_TYPES).forEach(([t, d]) => {
+  const m = mk("marker", { id: "arr-" + t, viewBox: "0 0 10 10", refX: 9, refY: 5, markerWidth: 7, markerHeight: 7, orient: "auto-start-reverse" });
+  m.appendChild(mk("path", { d: "M0,0 L10,5 L0,10 z", fill: d.color }));
+  defs.appendChild(m);
+});
+
+COLS.forEach(c => {
+  const t = mk("text", { x: c.x + NODE_W / 2, y: 40, "text-anchor": "middle", class: "coltitle" });
+  t.textContent = c.title;
+  world.insertBefore(t, gEdges);
+});
+
+function edgePath(e) {
+  const a = byId[e.from], b = byId[e.to];
+  const ay = a.y + NODE_H / 2, by = b.y + NODE_H / 2;
+  if (a.col === b.col) {
+    const bulge = 50 + Math.abs(by - ay) * 0.25;
+    const side = e.type === "handback" ? 1 : -1;
+    const ax = side > 0 ? a.x + NODE_W : a.x, bx = side > 0 ? b.x + NODE_W : b.x;
+    return `M${ax},${ay} C${ax + side * bulge},${ay} ${bx + side * bulge},${by} ${bx},${by}`;
+  }
+  if (b.col > a.col) {
+    const ax = a.x + NODE_W, bx = b.x, dx = (bx - ax) * 0.5;
+    return `M${ax},${ay} C${ax + dx},${ay} ${bx - dx},${by} ${bx},${by}`;
+  }
+  const ax = a.x, bx = b.x + NODE_W, dx = (ax - bx) * 0.5;
+  return `M${ax},${ay} C${ax - dx},${ay + 30} ${bx + dx},${by + 30} ${bx},${by}`;
+}
+
+EDGES.forEach((e, i) => {
+  const d = EDGE_TYPES[e.type];
+  const p = mk("path", { d: edgePath(e), class: "edge", stroke: d.color, "marker-end": `url(#arr-${e.type})` });
+  if (d.dash) p.setAttribute("stroke-dasharray", d.dash);
+  const title = mk("title");
+  title.textContent = `${byId[e.from].label} -> ${byId[e.to].label}: ${d.label}${e.label ? " (" + e.label + ")" : ""}`;
+  p.appendChild(title);
+  e.el = p; e.idx = i;
+  gEdges.appendChild(p);
+});
+
+NODES.forEach(n => {
+  const g = mk("g", { class: "node", transform: `translate(${n.x},${n.y})`, tabindex: 0 });
+  const r = mk("rect", { width: NODE_W, height: NODE_H, fill: TYPES[n.type].color, stroke: "#0b1118" });
+  const t = mk("text", { x: NODE_W / 2, y: NODE_H / 2 + 4.5, "text-anchor": "middle" });
+  t.textContent = n.label;
+  g.append(r, t);
+  g.addEventListener("click", ev => { ev.stopPropagation(); select(n.id); });
+  g.addEventListener("keydown", ev => { if (ev.key === "Enter") select(n.id); });
+  g.addEventListener("mouseenter", () => { if (!state.selected && !state.scenario) highlight(new Set([n.id]), neighbors(n.id).edges); });
+  g.addEventListener("mouseleave", () => { if (!state.selected && !state.scenario) clearHighlight(); });
+  n.el = g;
+  gNodes.appendChild(g);
+});
+
+// ---------- State and highlighting ----------
+const state = { selected: null, scenario: null, step: 0, tab: "map" };
+
+function visibleEdges() { return EDGES.filter(e => EDGE_TYPES[e.type].on); }
+
+function applyEdgeFilter() {
+  EDGES.forEach(e => { e.el.style.display = EDGE_TYPES[e.type].on ? "" : "none"; });
+}
+
+function neighbors(id) {
+  const edges = visibleEdges().filter(e => e.from === id || e.to === id);
+  const nodes = new Set([id]);
+  edges.forEach(e => { nodes.add(e.from); nodes.add(e.to); });
+  return { nodes, edges };
+}
+
+function highlight(nodeSet, edgeList) {
+  const edgeSet = new Set(edgeList);
+  NODES.forEach(n => n.el.classList.toggle("dim", !nodeSet.has(n.id)));
+  EDGES.forEach(e => {
+    e.el.classList.toggle("dim", !edgeSet.has(e));
+    e.el.classList.toggle("hl", edgeSet.has(e));
+  });
+}
+
+function clearHighlight() {
+  NODES.forEach(n => n.el.classList.remove("dim", "hit"));
+  EDGES.forEach(e => e.el.classList.remove("dim", "hl"));
+}
+
+function badge(type) {
+  return `<span class="badge" style="background:${TYPES[type].color}">${TYPES[type].label}</span>`;
+}
+
+function select(id) {
+  state.selected = id;
+  state.scenario = null;
+  const n = byId[id];
+  const nb = neighbors(id);
+  highlight(nb.nodes, nb.edges);
+  n.el.classList.add("hit");
+  const out = nb.edges.filter(e => e.from === id), inc = nb.edges.filter(e => e.to === id);
+  const conn = list => list.length ? "<ul>" + list.map(e => {
+    const other = e.from === id ? e.to : e.from;
+    return `<li><span class="conn" data-id="${other}">${byId[other].label}</span> <span class="hint">${EDGE_TYPES[e.type].label}${e.label ? ": " + e.label : ""}</span></li>`;
+  }).join("") + "</ul>" : '<p class="hint">None (with the current filters).</p>';
+  panel.innerHTML = `
+    <h2>${n.label}</h2>${badge(n.type)}
+    ${n.file ? `<p><a href="${n.file}" target="_blank">${n.file}</a></p>` : ""}
+    <p>${n.desc}</p>
+    ${n.rules && n.rules.length ? "<h3>Key points</h3><ul>" + n.rules.map(r => `<li>${r}</li>`).join("") + "</ul>" : ""}
+    <h3>Uses / sends to</h3>${conn(out)}
+    <h3>Used by / receives from</h3>${conn(inc)}
+    <p class="hint">Click an empty area or press Esc to clear the selection.</p>`;
+  bindConn();
+}
+
+function bindConn() {
+  panel.querySelectorAll(".conn").forEach(el => el.addEventListener("click", () => select(el.dataset.id)));
+}
+
+function showOverview() {
+  state.selected = null;
+  clearHighlight();
+  if (state.tab === "flows") { showScenarios(); return; }
+  const counts = Object.keys(TYPES).map(t => `<li>${badge(t)} ${NODES.filter(n => n.type === t).length}</li>`).join("");
+  panel.innerHTML = `
+    <h2>How opencode-skills works</h2>
+    <p>Every request starts at <b>@router</b> (<code>deepseek-v4.1-flash#low</code>). The router applies an ordered priority ladder (P0 to P9 plus P4b) and delegates to one of 10 specialist subagents or built-in <code>@explore</code>.
+    Each subagent loads <b>skills</b>, calls <b>MCP servers</b> and local tools, and ends its reply with a <code>## VERIFICA</code> block.
+    Five API V2 <b>plugins</b> enforce verification, compress large outputs via <code>auto-headroom</code>, and log telemetry.
+    <code>install.sh</code> keeps OpenCode as the single source of truth and generates the VS Code Copilot harness layer with 6 Python hooks.</p>
+    <h3>Navigate</h3>
+    <ul>
+      <li>Click a box: see its role, rules, file link, and connections. Click a connection to jump.</li>
+      <li>Hover a box: preview its connections.</li>
+      <li>Mouse wheel: zoom. Drag: pan. <b>Reset view</b> restores the full map.</li>
+      <li>Legend checkboxes: show or hide edge types (returns and global rules are hidden at start).</li>
+      <li><b>Scenarios</b> tab: follow 12 complete workflows step by step.</li>
+      <li>Search: type a name or keyword, then press Enter to select the first match.</li>
+    </ul>
+    <h3>Elements</h3><ul style="list-style:none;padding:0">${counts}</ul>`;
+}
+
+// ---------- Scenarios ----------
+function showScenarios() {
+  state.tab = "flows";
+  panel.innerHTML = "<h2>Scenarios</h2><p class='hint'>Select a workflow, then step through it.</p>" +
+    SCENARIOS.map((s, i) => `<div class="scenario${state.scenario === i ? " active" : ""}" data-i="${i}">${s.title} <span class="hint">(${s.steps.length} steps)</span></div>`).join("") +
+    "<div id='stepbox'></div>";
+  panel.querySelectorAll(".scenario").forEach(el => el.addEventListener("click", () => {
+    state.scenario = +el.dataset.i; state.step = 0; showScenarios();
+  }));
+  if (state.scenario !== null) renderStep();
+}
+
+function renderStep() {
+  const s = SCENARIOS[state.scenario], st = s.steps[state.step];
+  const edgeList = st.edges.map(([a, b]) => EDGES.find(e => e.from === a && e.to === b)).filter(Boolean);
+  edgeList.forEach(e => { e.el.style.display = ""; });
+  const transitions = edgeList.map(e =>
+    `${byId[e.from].label} → ${byId[e.to].label}: ${EDGE_TYPES[e.type].label}${e.label ? " — " + e.label : ""}`
+  ).join("<br>");
+  highlight(new Set(st.nodes), edgeList);
+  document.getElementById("stepbox").innerHTML = `
+    <h3>${s.title}: step ${state.step + 1} / ${s.steps.length}</h3>
+    <div class="steptext">${st.text}</div>
+    <p class="hint"><b>Transitions</b><br>${transitions}</p>
+    <div class="steps">
+      <button class="btn" id="prev" ${state.step === 0 ? "disabled" : ""}>Previous</button>
+      <button class="btn" id="next" ${state.step === s.steps.length - 1 ? "disabled" : ""}>Next</button>
+      <span class="hint">Keys: left / right arrow</span>
+    </div>
+    <p>${st.nodes.map(id => `<span class="conn" data-id="${id}">${byId[id].label}</span>`).join(" &middot; ")}</p>`;
+  document.getElementById("prev").onclick = () => step(-1);
+  document.getElementById("next").onclick = () => step(1);
+  document.querySelectorAll("#stepbox .conn").forEach(el => el.addEventListener("click", () => {
+    state.tab = "map"; setTab(); select(el.dataset.id);
+  }));
+}
+
+function step(d) {
+  if (state.scenario === null) return;
+  const n = SCENARIOS[state.scenario].steps.length;
+  state.step = Math.max(0, Math.min(n - 1, state.step + d));
+  applyEdgeFilter();
+  renderStep();
+}
+
+// ---------- Tabs, legend, search ----------
+function setTab() {
+  document.getElementById("tabMap").classList.toggle("active", state.tab === "map");
+  document.getElementById("tabFlows").classList.toggle("active", state.tab === "flows");
+}
+document.getElementById("tabMap").onclick = () => { state.tab = "map"; state.scenario = null; setTab(); applyEdgeFilter(); showOverview(); };
+document.getElementById("tabFlows").onclick = () => { state.tab = "flows"; state.selected = null; setTab(); clearHighlight(); applyEdgeFilter(); showScenarios(); };
+
+const legend = document.getElementById("legend");
+Object.entries(EDGE_TYPES).forEach(([t, d]) => {
+  const lab = document.createElement("label");
+  lab.innerHTML = `<input type="checkbox" ${d.on ? "checked" : ""}><span class="swatch" style="background:${d.color}"></span>${d.label}`;
+  lab.querySelector("input").addEventListener("change", ev => {
+    d.on = ev.target.checked;
+    applyEdgeFilter();
+    if (state.selected) select(state.selected);
+  });
+  legend.appendChild(lab);
+});
+
+const search = document.getElementById("search");
+search.addEventListener("input", () => {
+  const q = search.value.trim().toLowerCase();
+  if (!q) { clearHighlight(); return; }
+  const hits = new Set(NODES.filter(n => (n.label + " " + (n.file || "") + " " + n.desc).toLowerCase().includes(q)).map(n => n.id));
+  highlight(hits, []);
+});
+search.addEventListener("keydown", ev => {
+  if (ev.key !== "Enter") return;
+  const q = search.value.trim().toLowerCase();
+  const hit = NODES.find(n => (n.label + " " + (n.file || "") + " " + n.desc).toLowerCase().includes(q));
+  if (hit) { state.tab = "map"; setTab(); select(hit.id); }
+});
+
+// ---------- Zoom and pan ----------
+const VB0 = { x: 0, y: 0, w: 1560, h: 840 };
+let vb = { ...VB0 };
+const setVB = () => svg.setAttribute("viewBox", `${vb.x} ${vb.y} ${vb.w} ${vb.h}`);
+svg.addEventListener("wheel", ev => {
+  ev.preventDefault();
+  const r = svg.getBoundingClientRect();
+  const mx = vb.x + (ev.clientX - r.left) / r.width * vb.w;
+  const my = vb.y + (ev.clientY - r.top) / r.height * vb.h;
+  const f = ev.deltaY > 0 ? 1.12 : 1 / 1.12;
+  const w = Math.min(4000, Math.max(300, vb.w * f)), h = w * VB0.h / VB0.w;
+  vb = { x: mx - (mx - vb.x) * w / vb.w, y: my - (my - vb.y) * h / vb.h, w, h };
+  setVB();
+}, { passive: false });
+let drag = null;
+svg.addEventListener("mousedown", ev => { drag = { x: ev.clientX, y: ev.clientY, moved: false }; svg.classList.add("dragging"); });
+window.addEventListener("mousemove", ev => {
+  if (!drag) return;
+  const r = svg.getBoundingClientRect();
+  const dx = (ev.clientX - drag.x) / r.width * vb.w, dy = (ev.clientY - drag.y) / r.height * vb.h;
+  if (Math.abs(dx) + Math.abs(dy) > 1) drag.moved = true;
+  vb.x -= dx; vb.y -= dy; drag.x = ev.clientX; drag.y = ev.clientY;
+  setVB();
+});
+window.addEventListener("mouseup", () => { svg.classList.remove("dragging"); setTimeout(() => { drag = null; }, 0); });
+svg.addEventListener("click", () => {
+  if (drag && drag.moved) return;
+  if (state.tab === "map") showOverview();
+});
+document.getElementById("reset").onclick = () => { vb = { ...VB0 }; setVB(); };
+window.addEventListener("keydown", ev => {
+  if (ev.target === search) return;
+  if (ev.key === "Escape") { state.scenario = null; applyEdgeFilter(); showOverview(); }
+  if (state.tab === "flows" && ev.key === "ArrowRight") step(1);
+  if (state.tab === "flows" && ev.key === "ArrowLeft") step(-1);
+});
+
+applyEdgeFilter();
+showOverview();
+</script>
+</body>
+</html>

@@ -460,3 +460,27 @@ def test_no_hooks_writes_no_configs_no_manifest_and_no_agent_block(tmp_path: Pat
         assert "hooks:" not in text
         assert "agent_guard.py" not in text
     assert run_installer(tmp_path, "--verify", "--target", "user", "--no-hooks").returncode == 0
+
+
+def test_router_allows_explore_and_browser_instructions_are_on_demand(home: Path) -> None:
+    router = frontmatter(home / ".copilot" / "agents" / "router.agent.md")
+    assert "explore" in router["agents"]
+
+    browser_meta = frontmatter(home / ".copilot" / "instructions" / "browser.instructions.md")
+    assert "applyTo" not in browser_meta
+    assert browser_meta.get("description")
+
+    instructions = (home / ".copilot" / "copilot-instructions.md").read_text(encoding="utf-8")
+    assert "~/.copilot/instructions/browser.instructions.md" in instructions
+    assert "routing-guard.json" in instructions
+
+
+def test_verify_user_detects_browser_instructions_drift(tmp_path: Path) -> None:
+    add_fake_mcp_runtimes(tmp_path)
+    assert run_installer(tmp_path, "--target", "user").returncode == 0
+    browser = tmp_path / ".copilot" / "instructions" / "browser.instructions.md"
+    browser.unlink()
+    verify = run_installer(tmp_path, "--verify", "--target", "user")
+    assert verify.returncode == 1
+    assert "browser instructions" in verify.stdout
+

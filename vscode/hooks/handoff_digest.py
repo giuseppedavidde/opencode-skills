@@ -90,7 +90,7 @@ def first_line(match: re.Match[str] | None) -> str:
 
 
 def delega_line(text: str) -> str:
-    """Return the text of the `## DELEGA` line, or its first non-empty next line."""
+    """Return the text of the `## DELEGA` directive (single-line JSON or bullet block)."""
     lines = text.splitlines()
     for index, line in enumerate(lines):
         stripped = line.strip()
@@ -98,9 +98,20 @@ def delega_line(text: str) -> str:
             rest = DELEGA_RE.sub("", stripped).strip()
             if rest:
                 return rest
+            collected: list[str] = []
             for follow in lines[index + 1 :]:
-                if follow.strip():
-                    return follow.strip()
+                s = follow.strip()
+                if not s:
+                    if collected:
+                        break
+                    continue
+                if s.startswith("#"):
+                    break
+                collected.append(s)
+                if not s.startswith("-"):
+                    break
+            if collected:
+                return " | ".join(collected)
             return ""
     return ""
 

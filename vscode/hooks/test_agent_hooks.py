@@ -385,3 +385,70 @@ def test_classifier_direct_cases() -> None:
     assert guard.classify("riassumi questo contratto.pdf")[0] == "PDF"
     assert guard.classify("quanto rimborsa la ÖGK per una MRT?")[0] == "OEGK"
     assert guard.classify("crea un'estensione VS Code con un comando")[0] == "VSCODE_EXT"
+
+
+def test_classifier_handles_english_pdf_compress_and_tech_acronyms() -> None:
+    """English PDF compress is exempt and tech acronyms do not trigger TRADE."""
+    guard = load_routing_guard()
+    assert guard.classify("compress this 40 MB PDF")[0] is None
+    assert guard.classify("Spiegami TCP e UDP")[0] is None
+    assert guard.classify("Check REST vs GRPC on AWS and WSL")[0] is None
+    assert guard.classify("Analyze SPY iron condor 30 DTE before FOMC")[0] == "TRADE"
+    assert guard.classify("Check earnings IV crush on NVDA before Friday")[0] == "TRADE"
+    assert guard.classify("Analizza BRK.B e ENI.MI")[0] == "TRADE"
+    assert guard.classify("Add a TreeView with vsce packaging")[0] == "VSCODE_EXT"
+
+
+def test_bootstrap_planners_are_read_only_and_vscode_ext_gets_plan(tmp_path: Path) -> None:
+    out = run(
+        "agent_bootstrap.py",
+        start_payload("coder-planner"),
+        "--agents=coder-planner,vscode-ext",
+        "--repo=/repo",
+        state=tmp_path / "state",
+    )
+    text = context_of(out)
+    assert "sola lettura" in text
+    assert "Scrivi il piano in" not in text
+
+    session_state = tmp_path / "session-state"
+    plan = session_state / "s1" / "plan-ext.md"
+    plan.parent.mkdir(parents=True)
+    plan.write_text("# ext plan\n", encoding="utf-8")
+    ext_out = run(
+        "agent_bootstrap.py",
+        start_payload("vscode-ext"),
+        "--agents=coder-planner,vscode-ext",
+        "--repo=/repo",
+        state=tmp_path / "state2",
+        extra_env={"COPILOT_SESSION_STATE_DIR": str(session_state)},
+    )
+    assert str(plan) in context_of(ext_out)
+
+
+def test_digest_parses_multiline_bullet_delega(tmp_path: Path) -> None:
+    answer = (
+        "## DELEGA\n"
+        "- agente: coder\n"
+        "- compito: calcola black-scholes\n\n"
+        "## VERIFICA\n"
+        "- confidenza: 82\n"
+        "- evidenza: chain\n"
+        "- non_verificato: nessuna\n"
+        "- escalation_consigliata: no"
+    )
+    payload = {"tool_name": "agent", "tool_use_id": "u-bullet", "tool_response": answer}
+    line = context_of(run("handoff_digest.py", payload, state=tmp_path))
+    assert "confidenza=82" in line
+    assert "- agente: coder | - compito: calcola black-scholes" in line
+
+
+def test_guard_allows_dot_venv_python_m_pip_and_denies_sudo_python_pip(tmp_path: Path) -> None:
+    ok_payload = {"tool_name": "execute", "tool_input": {"command": "/tmp/opencode/.venv/bin/python -m pip install pydantic"}}
+    assert run("agent_guard.py", ok_payload, "--agent=coder", state=tmp_path) == {}
+
+    bad_payload = {"tool_name": "execute", "tool_input": {"command": "sudo python3 -m pip install requests"}}
+    denied = run("agent_guard.py", bad_payload, "--agent=trade", state=tmp_path)
+    assert denied.get("permissionDecision") == "deny"
+    assert "setup-trading-mcp.sh" in denied.get("permissionDecisionReason", "")
+

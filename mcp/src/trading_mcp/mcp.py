@@ -45,16 +45,20 @@ def initialize_mcp(
     )
 
     # pylint: disable=import-outside-toplevel
+    from trading_mcp.observability import ToolCallObserver
     from trading_mcp.tools._data_tools import register_data_tools
     from trading_mcp.tools._knowledge_tools import register_knowledge_tools
     from trading_mcp.tools._market_tools import register_market_tools
     from trading_mcp.tools._options_tools import register_options_tools
+    from trading_mcp.tools._risk_tools import register_risk_tools
     from trading_mcp.tools._stock_tools import register_stock_tools
 
+    mcp_server.add_middleware(ToolCallObserver())
     register_data_tools(mcp_server)
     register_stock_tools(mcp_server, str(resolved_skills), str(resolved_tickers))
     register_options_tools(mcp_server, str(resolved_skills))
     register_market_tools(mcp_server)
     register_knowledge_tools(mcp_server, str(resolved_skills))
+    register_risk_tools(mcp_server)
 
     return mcp_server

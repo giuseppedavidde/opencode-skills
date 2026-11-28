@@ -23,11 +23,15 @@ from trading_mcp.analysis.scanner import (
     process_ticker,
     recompute_patterns,
 )
+from trading_mcp.analysis.base_rates import forward_base_rate
 from trading_mcp.analysis.breakout_context import (
     build_breakout_context,
     momentum_bias_warning,
 )
-from trading_mcp.analysis.signal_engine import compute_action
+from trading_mcp.analysis.macro import Regime, load_regime_state, regime_to_macro_window
+from trading_mcp.analysis.risk_desk import REGIME_MULTIPLIERS
+from trading_mcp.analysis.signal_engine import HORIZON_DAYS, compute_action, earnings_flags
+from trading_mcp.data.events import get_corporate_events
 from trading_mcp.data.prices import adjusted_close, returns as total_returns
 from trading_mcp.data.provider import data_provider
 from trading_mcp.data.result_cache import result_cache
@@ -264,11 +268,12 @@ def register_stock_tools(
         fetch_news: bool = True,
         verbose: bool = False,
     ) -> AnalyzeStockResponse:
-        """Deep single-stock analysis through all dimensions.
+        """Deep single-stock analysis through all dimensions with risk plan.
 
-        Returns a comprehensive analysis including ``action_recommendation``
-        with an operational recommendation (BUY/HOLD/AVOID) based on
-        evidence-based volume profile signals (180d horizon, OOS-validated).
+        Returns composite_score, verdict, dimensions, corporate events and
+        ``action_recommendation`` (unvalidated 120-trading-day volume-profile
+        plan with earnings blackout, gap-adjusted R/R, base rate and regime
+        size multiplier).
 
         Args:
             ticker: Stock ticker symbol (e.g. 'ENI.MI', 'AAPL').
@@ -343,8 +348,46 @@ def register_stock_tools(
 
         verdict_obj = _compute_verdict(composite_score, result.get("dimensions", []), result)
 
+        # Wire live quote, complete daily bars, corporate events (earnings
+        # blackout & gap-adjusted R/R), cached macro regime multiplier, and
+        # empirical base rate into compute_action (all from warm cache, zero
+        # extra failing upstream calls).
+        hist_1y = data_provider.get_hist(ticker, period="1y")
+        hist_meta = data_provider.last_hist_meta(ticker, "1y")
+        events_obj = get_corporate_events(
+            result["symbol"],
+            spot=result.get("price"),
+            spot_as_of=result.get("price_as_of"),
+            spot_source=result.get("price_source"),
+            use_quote=False,
+        )
+        saved_regime = load_regime_state()
+        regime_window: str | None = None
+        size_multiplier = 1.0
+        if saved_regime and saved_regime.get("regime") in {r.value for r in Regime}:
+            regime_window = regime_to_macro_window(Regime(saved_regime["regime"]))
+            size_multiplier = REGIME_MULTIPLIERS.get(regime_window, 1.0)
+        base_rate = forward_base_rate(
+            hist_1y,
+            HORIZON_DAYS,
+            symbol=result["symbol"],
+            as_of=hist_meta.as_of if hist_meta is not None else None,
+        )
+
         profile_levels = result.get("profile_levels")
-        action_obj = compute_action(levels=profile_levels, context=result)
+        action_obj = compute_action(
+            hist=hist_1y if not hist_1y.empty else None,
+            levels=profile_levels,
+            context=result,
+            price=result.get("price"),
+            price_as_of=result.get("price_as_of"),
+            price_source=result.get("price_source"),
+            events=events_obj,
+            size_multiplier=size_multiplier,
+            regime_window=regime_window,
+            base_rate=base_rate,
+        )
+        merged_flags = list(dict.fromkeys([*result.get("flags", []), *earnings_flags(action_obj.get("earnings") or {})]))
 
         output: dict[str, Any] = {
             "ticker": result["symbol"],
@@ -355,7 +398,7 @@ def register_stock_tools(
             "signal_alignment": verdict_obj["signal_alignment"],
             "dimensions": dimensions,
             "modifiers": modifiers,
-            "flags": result.get("flags", []),
+            "flags": merged_flags,
             "pattern": result.get("pattern", ""),
             "sector": result.get("sector", ""),
             "price": result.get("price"),

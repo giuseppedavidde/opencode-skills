@@ -16,10 +16,18 @@ def implied_event_move(ctx: MarketContext, expirations: list[str], event_start: 
                        views: dict[str, ChainView] | None = None) -> dict[str, Any]:
     """Market-implied move of an event (earnings) from the term structure of the chain.
 
-    With an expiry before the event and one after it (and a diffusive volatility
-    equal to the pre-event IV), the event variance is ``T2 * (iv2^2 - iv1^2)``.
-    Without a pre-event expiry, the ATM straddle of the first post-event expiry
-    is used (it also holds the normal diffusion, so it overstates the event).
+    Three estimators in order of precision:
+
+    1. **Pre/post term structure** (preferred when a listed expiry precedes the
+       event): diffusive variance rate is ``iv1^2``, so event variance is
+       ``T2 * (iv2^2 - iv1^2)``.
+    2. **Post-event forward variance** (typical Mon-Thu US earnings week with
+       no pre-event expiry): using the first two post-event expiries ``T2 < T3``,
+       the clean forward diffusive variance is
+       ``(T3 * iv3^2 - T2 * iv2^2) / (T3 - T2)`` when positive, isolating
+       ``sigma_event^2 = T2 * T3 / (T3 - T2) * (iv2^2 - iv3^2)``.
+    3. **ATM straddle fallback**: first post-event expiry straddle (includes
+       normal diffusion, so it overstates the pure event move).
     """
     out: dict[str, Any] = {"event_start": event_start.isoformat(), "method": None, "move_1sd_pct": None,
                            "expected_abs_move_pct": None, "expiries_used": [], "note": None}
@@ -30,7 +38,11 @@ def implied_event_move(ctx: MarketContext, expirations: list[str], event_start: 
     if not after:
         out["note"] = "no listed expiry after the event"
         return out
-    wanted = [after[0]] + ([before[-1]] if before else [])
+    wanted = [after[0]]
+    if before:
+        wanted.append(before[-1])
+    elif len(after) >= 2:
+        wanted.append(after[1])
     cache = dict(views or {})
     missing = [e for e in wanted if e not in cache]
     if missing:
@@ -56,11 +68,37 @@ def implied_event_move(ctx: MarketContext, expirations: list[str], event_start: 
         out["move_1sd_pct"] = round(sigma_event * 100.0, 3)
         out["expected_abs_move_pct"] = round(sigma_event * math.sqrt(2.0 / math.pi) * 100.0, 3)
         return out
+    if not before and len(after) >= 2 and after[1] in smiles and smiles[after[1]].atm_iv is not None:
+        far = smiles[after[1]]
+        dt = far.T - post.T
+        if dt > 1e-6:
+            total_near = post.T * (post.atm_iv ** 2)
+            total_far = far.T * (far.atm_iv ** 2)
+            fwd_var_rate = (total_far - total_near) / dt
+            if fwd_var_rate > 0:
+                event_var = total_near - post.T * fwd_var_rate
+                out["expiries_used"] = [post.expiry, far.expiry]
+                out["method"] = "forward_variance_post_event"
+                out["diffusive_iv_pct"] = round(math.sqrt(fwd_var_rate) * 100.0, 3)
+                if event_var <= 0:
+                    out["note"] = "front post-event IV is not above forward diffusive IV: no event premium priced"
+                    out["move_1sd_pct"] = 0.0
+                    out["expected_abs_move_pct"] = 0.0
+                    return out
+                sigma_event = math.sqrt(event_var)
+                out["move_1sd_pct"] = round(sigma_event * 100.0, 3)
+                out["expected_abs_move_pct"] = round(sigma_event * math.sqrt(2.0 / math.pi) * 100.0, 3)
+                return out
+            out["note"] = (
+                "negative forward variance between first two post-event expiries (calendar inversion); "
+                "falling back to ATM straddle"
+            )
     out["expiries_used"] = [post.expiry]
     if post.straddle_move is not None and ctx.price > 0:
         out["method"] = "atm_straddle_first_post_event_expiry"
         out["expected_abs_move_pct"] = round(post.straddle_move / ctx.price * 100.0, 3)
-        out["note"] = "no expiry before the event: the straddle also prices the normal diffusion"
+        if not out["note"]:
+            out["note"] = "no expiry before the event: the straddle also prices the normal diffusion"
     return out
 
 

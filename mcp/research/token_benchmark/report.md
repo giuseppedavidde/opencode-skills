@@ -1,23 +1,23 @@
 # Token benchmark — MCP vs raw data + skill text
 
-Generated: 2026-11-06T22:35:20.783727+00:00 (mode: `offline`)
+Generated: 2026-11-28T17:19:24.147216+00:00 (mode: `offline`)
 Estimator: `chars/4.0`
 
 ## Per-scenario context cost
 
 | Scenario | MCP payload | Raw data | Skill text | Baseline | Savings | Savings % |
 |---|---:|---:|---:|---:|---:|---:|
-| analyze_stock | 967 | 6,590 | 6,345 | 12,935 | 11,968 | 92.5% |
-| scan_market | 1,109 | 77,822 | 1,064 | 78,886 | 77,777 | 98.6% |
-| bali_signals | 224 | 10,076 | 2,750 | 12,826 | 12,602 | 98.3% |
+| analyze_stock ⚠ | 967 | 0 | 0 | 0 | -967 | 0.0% |
+| scan_market ⚠ | 1,109 | 0 | 0 | 0 | -1,109 | 0.0% |
+| bali_signals ⚠ | 224 | 3,486 | 0 | 3,486 | 3,262 | 93.6% |
 
 ## Fixed schema tax (per session)
 
-- Tools: **17**
-- Descriptions: **1,009** tokens
-- With input schemas only: **3,018** tokens
-- With input + output schemas: **9,993** tokens
-- Break-even over measured calls: **1** call
+- Tools: **22**
+- Descriptions: **1,482** tokens
+- With input schemas only: **4,517** tokens
+- With input + output schemas: **19,408** tokens
+- Break-even over measured calls: **50** calls
 
 ## Method
 

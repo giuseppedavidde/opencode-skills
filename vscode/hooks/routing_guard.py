@@ -51,8 +51,10 @@ ALLOWED: dict[str, tuple[str, ...]] = {
 KNOWN_SPECIALISTS = {agent for agents in ALLOWED.values() for agent in agents}
 
 PDF_COMPRESS_RE = re.compile(
-    r"(?:comprimi|comprimere|riduci|ridurre|ottimizza|ottimizzare|alleggerisci)\b[\s\S]{0,40}?pdf"
-    r"|pdf\b[\s\S]{0,40}?(?:comprimi|comprimere|riduci|ridurre|ottimizza|ottimizzare|alleggerisci)",
+    r"(?:comprimi|comprimere|riduci|ridurre|ottimizza|ottimizzare|alleggerisci"
+    r"|compress|shrink|reduce|optimize)\b[\s\S]{0,40}?pdf"
+    r"|pdf\b[\s\S]{0,40}?(?:comprimi|comprimere|riduci|ridurre|ottimizza|ottimizzare|alleggerisci"
+    r"|compress|shrink|reduce|optimize)",
     re.IGNORECASE,
 )
 PDF_RE = re.compile(
@@ -61,7 +63,7 @@ PDF_RE = re.compile(
 )
 OEGK_RE = re.compile(
     r"(?:oegk|öGK|gesundheitskasse|krankenkasse|kassenleistung|wahlarzt|rezeptgebühr"
-    r"|selbstbehalt|blutbefund|vorsorgeuntersuchung)",
+    r"|selbstbehalt|blutbefund|vorsorgeuntersuchung|gesundheits-check)",
     re.IGNORECASE,
 )
 GRAPHIFY_RE = re.compile(
@@ -69,7 +71,9 @@ GRAPHIFY_RE = re.compile(
     re.IGNORECASE,
 )
 VSCODE_EXT_RE = re.compile(
-    r"(?:vscode extension|estensione (?:per )?vs ?code|vsix|activationEvents|contributes)",
+    r"(?:vscode extension|estensione (?:per )?vs ?code|vsix|\bvsce\b|activationEvents"
+    r"|package\.json contributes|\bcontributes\b|treeview|webview panel"
+    r"|language server extension|publish extension)",
     re.IGNORECASE,
 )
 CODER_VERB_RE = re.compile(
@@ -78,9 +82,10 @@ CODER_VERB_RE = re.compile(
     re.IGNORECASE,
 )
 CODER_OBJECT_RE = re.compile(
-    r"(?:\b(?:script|modulo|module|funzione|function|classe|class|file|test|backtest|api|codice"
-    r"|code|libreria|plugin|applicazione)\b|web app"
-    r"|\.(?:py|ts|js|sh|go|rs|java|sql|json|ya?ml|toml)\b)",
+    r"(?:\b(?:script|modulo|module|funzione|function|classe|class|file|tests?|backtest|api|codice"
+    r"|code|libreria|library|plugin|applicazione|application|programma|program|algoritmo|algorithm"
+    r"|hook|workflow|mcp)\b|web app"
+    r"|\.(?:py|ts|js|mjs|sh|go|rs|java|sql|json|ya?ml|toml)\b)",
     re.IGNORECASE,
 )
 SKILL_VERB_RE = re.compile(
@@ -92,24 +97,64 @@ SKILL_TARGET_RE = re.compile(
 )
 BOOK_RE = re.compile(r"book-to-skill", re.IGNORECASE)
 BOOK_HINT_RE = re.compile(r"\b(?:libro|pdf|epub|documento)\b", re.IGNORECASE)
-TRADE_STRONG_TICKER_RE = re.compile(r"\$\s?[A-Za-z]{1,5}\b")
+TRADE_STRONG_TICKER_RE = re.compile(
+    r"\$\s?[A-Za-z]{1,5}\b|\b[A-Z]{2,5}\.(?:MI|DE|PA|AS|BR|SW|MC|TO|L|F|B)\b|\^[A-Z]{2,6}\b"
+)
 TRADE_WEAK_TICKER_RE = re.compile(r"\b[A-Z]{2,5}\b")
 TRADE_STOPLIST = frozenset(
     {
-        "PDF", "API", "JSON", "YAML", "SQL", "HTML", "CSS", "TS", "JS", "OK", "README", "MCP",
-        "LLM", "URL", "HTTP", "CSV", "SKILL", "VSIX", "TSX", "CLI", "SDK", "OS", "UI", "UX",
-        "AI", "ID", "IV", "DTE", "VS", "DB", "GUI", "CPU", "GPU", "RAM", "SSD", "PNG", "JPG",
-        "SVG", "XML", "TOML", "GIT", "PR", "CI", "CD", "MAIN", "THE", "AND", "NOT",
+        # Tech, protocols, files, formats, clouds, languages, tools
+        "PDF", "API", "JSON", "JSONL", "YAML", "YML", "SQL", "HTML", "CSS", "SCSS", "TS", "JS",
+        "MJS", "OK", "README", "MCP", "LLM", "URL", "URI", "HTTP", "HTTPS", "CSV", "TSV", "TXT",
+        "LOG", "SKILL", "VSIX", "VSCE", "TSX", "JSX", "CLI", "TUI", "SDK", "JDK", "JVM", "OS",
+        "UI", "UX", "AI", "ML", "DL", "NLP", "RAG", "ID", "VS", "DB", "GUI", "CPU", "GPU", "TPU",
+        "RAM", "SSD", "HDD", "PNG", "JPG", "JPEG", "SVG", "GIF", "WEBP", "XML", "TOML", "INI",
+        "CFG", "GIT", "PR", "CI", "CD", "SSH", "SCP", "FTP", "TLS", "SSL", "DNS", "TCP", "UDP",
+        "IP", "VPN", "VPC", "IAM", "AWS", "GCP", "OCI", "K8S", "WSL", "ENV", "JWT", "DOM", "AST",
+        "LSP", "DAP", "EOF", "TTL", "RPM", "RPS", "NPM", "NPX", "PIP", "VENV", "BASH", "ZSH",
+        "AWK", "SED", "GREP", "DIFF", "REST", "GRPC", "CORS", "CSRF", "XSS", "CRUD", "ACID",
+        "ORM", "FIFO", "LIFO", "UTF", "ASCII", "UUID", "SHA", "RSA", "AES", "HMAC", "SMTP",
+        "IMAP", "CDN", "WAF", "HMR", "SSR", "CSR", "SPA", "PWA", "VM", "BIOS", "USB", "HDMI",
+        "LED", "LCD", "HDR", "FPS", "DPI", "RGB", "HEX", "HSL", "WAL", "ETL", "RTL", "HDL",
+        "VHDL", "FSM", "ALU", "DMA", "IRQ", "MMU", "AHB", "APB", "AXI", "SPI", "UART", "PWM",
+        "ADC", "DAC", "PLL", "LDO", "PMU", "RNM", "TB", "DUT", "DVT", "CDL", "OA", "STE", "ASD",
+        "BYOK", "RFC", "ISO", "UTC", "GMT", "CET", "CEST", "EST", "EDT", "PST", "PDT", "CST",
+        "CDT", "MST", "MDT", "AM", "PM",
+        # Finance/market terms & acronyms that are NOT equity tickers
+        "IV", "RV", "HV", "DTE", "ODTE", "BE", "ATM", "ITM", "OTM", "PNL", "GEX", "VRP", "IVR",
+        "IVP", "VPA", "VP", "VPOC", "POC", "VAH", "VAL", "HVN", "LVN", "ATR", "RSI", "MACD",
+        "EMA", "SMA", "OBV", "ADX", "CCI", "MFI", "ROC", "VWAP", "TWAP", "OHLC", "OHLCV", "EOD",
+        "YTD", "MTD", "QTD", "YOY", "QOQ", "TTM", "MRQ", "GAAP", "IFRS", "EPS", "PE", "PB",
+        "PEG", "ROE", "ROA", "ROIC", "FCF", "DCF", "WACC", "NPV", "IRR", "CAGR", "NAV", "AUM",
+        "ETF", "ETN", "REIT", "ADR", "IPO", "SPAC", "SEC", "FINRA", "OCC", "CBOE", "NYSE",
+        "CME", "ICE", "FED", "FOMC", "ECB", "BOJ", "BOE", "CPI", "PPI", "PCE", "GDP", "NFP",
+        "PMI", "ISM", "SOFR", "NBBO", "CSP", "PMCC", "BWB", "LEAPS", "SVI", "BSM", "CRR",
+        "BBSR", "GBM", "OOS", "MAD", "IRLS", "OLS", "PCA", "USD", "EUR", "GBP", "CHF", "JPY",
+        "CAD", "AUD", "CNY", "HKD", "USA", "UK", "EU", "DE", "FR", "IT", "ES", "AT", "CH",
+        # Common uppercase words / status tokens
+        "MAIN", "THE", "AND", "NOT", "FOR", "ALL", "ARE", "BUT", "YOU", "HOW", "WHY", "WHO",
+        "WHAT", "WHEN", "WITH", "FROM", "THIS", "THAT", "HAVE", "WILL", "CAN", "MAY", "MUST",
+        "ONLY", "ALSO", "VERY", "MORE", "LESS", "THAN", "THEN", "INTO", "OVER", "EACH", "BOTH",
+        "NONE", "TRUE", "FALSE", "NULL", "NAN", "INF", "MIN", "MAX", "AVG", "SUM", "BUG", "FIX",
+        "WIP", "TODO", "NOTE", "WARN", "INFO", "ERR", "ERROR", "PASS", "FAIL", "SKIP", "YES",
+        "NO", "TEST", "DOCS", "CODE", "FILE", "PATH", "DIR", "HOME", "ROOT", "USER", "HOST",
+        "PORT", "AUTH", "KEY", "HASH", "SYNC", "LOCK", "TREE", "NODE", "EDGE", "LINK", "HOOK",
+        "GPT", "OPUS", "QWEN", "GLM", "KIMI", "MIMO",
     }
 )
 TRADE_WORD_RE = re.compile(
-    r"\b(?:opzioni?|options?|calls?|puts?|strike|delta|gamma|theta|vega|dte|roll"
-    r"|hedg\w*|volatilit\w*|iv|portfolio|portafoglio|posizion\w*|mercato)\b",
+    r"\b(?:opzioni?|options?|calls?|puts?|strike|delta|gamma|theta|vega|vanna|charm|dte|roll"
+    r"|hedg\w*|volatilit\w*|iv|iv\s*rank|iv\s*crush|vrp|gex|gamma\s*flip|portfolio|portafoglio"
+    r"|posizion\w*|position|mercato|market|spread|condor|straddle|strangle|calendar|diagonal"
+    r"|leaps|earnings|ex-?div\w*|dividend\w*|assignment|assegnazione|payoff|sizing|position\s*size"
+    r"|opex|fomc|cpi|pce|nfp|vix|dxy|spx|spy|qqq|iwm)\b",
     re.IGNORECASE,
 )
 TRADE_ACTION_RE = re.compile(
-    r"\b(?:analizza|analisi|valuta|conviene|compro|vendo|strategia|scan|verdict|prezzo"
-    r"|quotazione|andamento|roll|scadenza|aggiorna|macro|vix|dxy|fed|tassi|inflazione)\b",
+    r"\b(?:analizza|analisi|analyze|analysis|valuta|evaluate|conviene|compro|vendo|buy|sell"
+    r"|short|long|strategia|strategy|scan|verdict|prezzo|price|quotazione|quote|andamento"
+    r"|roll|scadenza|expir\w*|aggiorna|macro|vix|dxy|fed|tassi|rates|inflazione|repair|ripara"
+    r"|hedge|copri|size|dimensione|rischio|risk|check)\b",
     re.IGNORECASE,
 )
 

@@ -16,9 +16,11 @@ from typing import Any
 import numpy as np
 from fastmcp import FastMCP
 
+from trading_mcp.analysis import iv_history, pricing
 from trading_mcp.analysis.gex import analyze_gex
 from trading_mcp.analysis.options_calc import analyze_options_position
 from trading_mcp.data import market_calendar as mcal
+from trading_mcp.data.events import get_corporate_events
 from trading_mcp.data.options_chain import fetch_options_chain as _fetch_options_chain
 from trading_mcp.data.prices import returns as total_returns
 from trading_mcp.data.provider import data_provider
@@ -46,9 +48,52 @@ logger = logging.getLogger(__name__)
 _VRP_SLOPE = 1.996
 _VRP_INTERCEPT = -12.34
 _VRP_CALIBRATION_SOURCE = VRP_CALIBRATION_SOURCE
+_INDEX_VRP_TICKERS = frozenset({
+    "^SPX", "SPX", "SPXW", "SPY", "^NDX", "NDX", "QQQ", "^RUT", "RUT", "IWM", "DIA",
+})
 
 
 # ── Helper functions ─────────────────────────────────────────────────
+
+
+def _resolve_atm_iv(
+    side_df: Any,
+    spot: float,
+    t_years: float,
+    rate: float,
+    div_yield: float,
+    is_call: bool,
+) -> tuple[float | None, str]:
+    """Return a clean ATM IV in (IV_MIN, IV_MAX), solving from mid if vendor IV is corrupt."""
+    if side_df is None or side_df.empty or "strike" not in side_df.columns:
+        return None, "missing"
+    idx = (side_df["strike"] - spot).abs().idxmin()
+    row = side_df.loc[idx]
+    strike = float(row["strike"])
+    raw_iv = row.get("impliedVolatility")
+    if raw_iv is not None and np.isfinite(float(raw_iv)):
+        cand = float(raw_iv)
+        if pricing.IV_MIN < cand < pricing.IV_MAX:
+            return cand, "vendor"
+    bid = row.get("bid")
+    ask = row.get("ask")
+    if (
+        bid is not None
+        and ask is not None
+        and np.isfinite(float(bid))
+        and np.isfinite(float(ask))
+        and float(ask) > 0
+        and float(ask) >= float(bid) >= 0
+    ):
+        mid = 0.5 * (float(bid) + float(ask))
+        if mid > 0 and t_years > 0:
+            solved, _ = pricing.implied_vol(
+                mid, spot, strike, t_years, rate, div_yield, is_call, pricing.STYLE_EUROPEAN
+            )
+            val = float(solved[0])
+            if np.isfinite(val) and pricing.IV_MIN < val < pricing.IV_MAX:
+                return val, "mid_solve"
+    return None, "corrupt_or_missing"
 
 def _best_expiry_from_provider(ticker: str, min_dte: int = 30, max_dte: int = 90) -> str | None:
     """Trova la scadenza opzioni migliore usando DataProvider."""
@@ -324,9 +369,13 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
                 direction="unavailable",
             ).model_dump()
 
-        # 1. Realized Volatility da DataProvider
+        # 1. Realized Volatility da DataProvider:
+        # Bali & Hovakimian (2009) confrontano RV a 1 mese (21 barre) con IV ATM a ~30 giorni.
         try:
-            rv = _realized_vol_from_provider(ticker, period)
+            daily_rets = total_returns(hist_rv).dropna()
+            rv_1y = float(daily_rets.std() * np.sqrt(252))
+            rv_21d = float(daily_rets.tail(21).std() * np.sqrt(252)) if len(daily_rets) >= 21 else rv_1y
+            rv = rv_21d
         except ValueError as e:
             return BaliResult(
                 ticker=ticker,
@@ -415,11 +464,28 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
                 direction="unavailable",
             ).model_dump()
 
-        # 5. Trova strike ATM
-        idx_call = (calls["strike"] - spot).abs().idxmin()
-        idx_put = (puts["strike"] - spot).abs().idxmin()
-        atm_call_iv = float(calls.loc[idx_call, "impliedVolatility"])
-        atm_put_iv = float(puts.loc[idx_put, "impliedVolatility"])
+        # 5. Trova strike ATM con guardia anti-IV corrotta (es. 0.00001 fuori sessione)
+        dte_bali = max((date.fromisoformat(expiry) - mcal.exchange_today(ticker)).days, 1)
+        t_bali = dte_bali / 365.0
+        rate_bali = get_risk_free_rate().value
+        atm_call_iv, call_iv_src = _resolve_atm_iv(calls, spot, t_bali, rate_bali, 0.0, True)
+        atm_put_iv, put_iv_src = _resolve_atm_iv(puts, spot, t_bali, rate_bali, 0.0, False)
+        if atm_call_iv is None or atm_put_iv is None:
+            return BaliResult(
+                ticker=ticker,
+                available=False,
+                error_is_blocking=True,
+                error=(
+                    f"IV ATM non valida o corrotta (call={call_iv_src}, put={put_iv_src}) "
+                    "per la scadenza selezionata: riprova durante la sessione USA."
+                ),
+                rv=round(rv, 4),
+                spot=round(spot, 2),
+                **spot_stamp,
+                available_bars=avail_bars,
+                required_bars=_MIN_BALI_BARS,
+                direction="unavailable",
+            ).model_dump()
         atm_straddle_iv = (atm_call_iv + atm_put_iv) / 2
 
         # 6. Spreads
@@ -451,6 +517,8 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
             available_bars=avail_bars,
             required_bars=_MIN_BALI_BARS,
             rv=round(rv, 4),
+            rv_1y=round(rv_1y, 4),
+            rv_window_days=21,
             atm_call_iv=round(atm_call_iv, 4),
             atm_put_iv=round(atm_put_iv, 4),
             atm_straddle_iv=round(atm_straddle_iv, 4),
@@ -460,6 +528,10 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
             cvol_pvol_score=cvol_pvol_score,
             composite_bali_score=composite_bali_score,
             direction=direction,
+            warnings=[
+                "Bali & Hovakimian (2009) is a cross-sectional monthly rank signal; "
+                "do not use a single-ticker level or the 60/40 composite as a standalone entry trigger."
+            ],
             paper_reference={
                 "title": "Volatility Spreads and Expected Stock Returns",
                 "authors": ["Turan G. Bali", "Armen Hovakimian"],
@@ -569,19 +641,44 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
                 ticker=ticker, spot=round(spot, 2), **spot_stamp, error="Catena opzioni vuota"
             ).model_dump()
 
-        # 4. IV ATM
-        idx_call = int((calls["strike"] - spot).abs().idxmin())
-        idx_put = int((puts["strike"] - spot).abs().idxmin())
-        atm_iv = float(calls.loc[idx_call, "impliedVolatility"])
-        atm_put_iv = float(puts.loc[idx_put, "impliedVolatility"])
-        avg_iv = (atm_iv + atm_put_iv) / 2
-
-        # 5. DTE
-        # Calendar days in exchange time (fractional expiry: market_calendar.time_to_expiry).
+        # 4. DTE, dividend yield & ATM IV (con guardia anti-IV corrotta)
         dte = max((date.fromisoformat(exp_date) - mcal.exchange_today(ticker)).days, 1)
-        T_years = dte / 365.0
+        T_years = max(mcal.time_to_expiry(exp_date, ticker), dte / 365.0)
         rate_snapshot = get_risk_free_rate()
         r = rate_snapshot.value
+        q_div = 0.0
+        try:
+            corp = get_corporate_events(ticker, spot=spot, use_quote=False)
+            if corp.dividend_yield is not None and 0.0 <= corp.dividend_yield <= 0.20:
+                q_div = float(corp.dividend_yield)
+        except Exception:  # pylint: disable=broad-exception-caught
+            q_div = 0.0
+
+        atm_iv, call_iv_src = _resolve_atm_iv(calls, spot, T_years, r, q_div, True)
+        atm_put_iv, put_iv_src = _resolve_atm_iv(puts, spot, T_years, r, q_div, False)
+        if atm_iv is None or atm_put_iv is None:
+            return BakshiResult(
+                ticker=ticker,
+                spot=round(spot, 2),
+                **spot_stamp,
+                available_bars=avail_bars,
+                required_bars=_MIN_BAKSHI_BARS,
+                expiry=exp_date,
+                dte=dte,
+                error=(
+                    f"IV ATM non valida o corrotta (call={call_iv_src}, put={put_iv_src}); "
+                    "riprova con quotazioni attive."
+                ),
+            ).model_dump()
+        avg_iv = (atm_iv + atm_put_iv) / 2
+        is_index_inst = ticker.strip().upper() in _INDEX_VRP_TICKERS
+        bakshi_warnings: list[str] = []
+        if not is_index_inst:
+            bakshi_warnings.append(
+                "Single-stock VRP caveat (Bakshi & Kapadia 2003b; Driessen, Maenhout & Vilkov 2009): "
+                "individual equity VRP is much smaller or absent compared to S&P 500 index options; "
+                "do not sell naked options on single stocks from VRP alone."
+            )
 
         # 6. VRP empirico del titolo: IV ATM contro RV a 30 giorni.
         #    La regressione Bakshi (1988-1995, S&P 500) resta un riferimento
@@ -644,7 +741,7 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
         selected_strikes = all_strikes[start_s:end_s]
 
         strikes_analysis: list[BakshiStrikeAnalysis] = []
-        atm_vega_val = _black_scholes_vega(spot, spot, T_years, r, avg_iv)
+        atm_vega_val = float(pricing.bs_greeks(spot, spot, T_years, r, q_div, avg_iv, True)["vega"][0]) * 100.0
 
         for K in selected_strikes:
             # Per-strike IV from the chain: the smile must price each strike,
@@ -653,10 +750,10 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
             iv_strike = avg_iv
             if not row_iv.empty:
                 candidate = float(row_iv.iloc[0])
-                if candidate > 0.0:
+                if np.isfinite(candidate) and pricing.IV_MIN < candidate < pricing.IV_MAX:
                     iv_strike = candidate
-            vega = _black_scholes_vega(spot, K, T_years, r, iv_strike)
-            premium = _black_scholes_price(spot, K, T_years, r, iv_strike, "call")
+            vega = float(pricing.bs_greeks(spot, K, T_years, r, q_div, iv_strike, True)["vega"][0]) * 100.0
+            premium = float(pricing.bs_price(spot, K, T_years, r, q_div, iv_strike, True)[0])
             expected_seller_profit_per_option = vrp_decimal * premium
             moneyness = spot / K
             vega_ratio = vega / atm_vega_val if atm_vega_val > 0 else 0
@@ -725,6 +822,9 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
             atm_put_iv=round(atm_put_iv, 4),
             vrp=vrp_model,
             strikes_analysis=strikes_analysis,
+            warnings=bakshi_warnings,
+            is_index_instrument=is_index_inst,
+            dividend_yield_used=round(q_div, 6),
             paper_reference={
                 "title": "Delta-Hedged Gains and the Negative Market Volatility Risk Premium",
                 "authors": ["Gurdip Bakshi", "Nikunj Kapadia"],
@@ -772,110 +872,204 @@ def register_options_tools(mcp_server: FastMCP, _skills_dir: str) -> None:
         verdict: str,
         iv_rank: float | None = None,
         risk_tolerance: str = "medium",
+        allow_undefined_risk: bool = False,
     ) -> StrategySuggestionResponse:
-        """Suggest an options strategy based on stock analysis verdict.
+        """Suggest a defined-risk US options strategy from verdict, IV/RV regime and earnings.
 
-        Combines the verdict from analyze_stock with IV regime assessment
-        to recommend a specific options strategy from the Options Playbook.
+        Proposes defined-risk structures by default. Undefined-risk structures
+        require ``allow_undefined_risk=True``. Rejects all ``Avoid`` verdicts.
 
         Args:
             ticker: Stock ticker symbol.
             composite_score: Score from analyze_stock (0-100).
             verdict: Verdict from analyze_stock ('Long-Term Investment',
-                     'Short-Term Speculation (Bullish)', 'Avoid / Wait').
-            iv_rank: IV rank (0-100). Auto-fetched if None.
+                     'Short-Term Speculation (Bullish)', 'Avoid / Wait', etc.).
+            iv_rank: Historical 1Y IV rank (0-100). Auto-read from iv_history if None.
             risk_tolerance: 'low', 'medium', or 'high'.
-
-        Returns:
-            StrategySuggestion with strategy name, structure, and rationale.
+            allow_undefined_risk: False (default) restricts to defined-risk structures only.
         """
         cache_params: dict[str, Any] = {
             "composite_score": composite_score,
             "verdict": verdict,
             "iv_rank": iv_rank,
             "risk_tolerance": risk_tolerance,
+            "allow_undefined_risk": allow_undefined_risk,
         }
         cached = result_cache.get("suggest_options_strategy", ticker, cache_params)
         if cached is not None:
             return cached
 
-        if verdict == "Avoid / Wait":
+        verdict_lower = str(verdict or "").strip().lower()
+        if verdict_lower.startswith("avoid"):
             return {
                 "ticker": ticker,
+                "timestamp": utc_iso(),
                 "strategy_name": "No Entry",
-                "strategy_description": "Verdict is Avoid/Wait. No options strategy recommended.",
-                "rationale": ["Composite score below threshold for entry."],
-                "warnings": ["Wait for better setup or higher score."],
+                "strategy_description": f"Verdict is '{verdict}'. No new options entry recommended.",
+                "defined_risk": True,
+                "rationale": ["Verdict is Avoid: capital preservation takes precedence."],
+                "warnings": ["Wait for a better setup or higher score."],
             }
 
-        direction = "bullish"
-        if composite_score < 60:
+        if any(word in verdict_lower for word in ("bear", "short", "sell")):
+            direction = "bearish"
+        elif composite_score < 60:
             direction = "neutral"
+        else:
+            direction = "bullish"
 
+        atm_iv: float | None = None
+        rv_30d: float | None = None
+        iv_to_rv: float | None = None
         if iv_rank is None:
             try:
-                from trading_mcp.data.options_chain import fetch_options_chain
-                chain = fetch_options_chain(ticker)
-                # iv_rank is None unless computable from a historical IV series;
-                # never substitute a misleading in-chain range position here.
-                iv_rank = chain.get("iv_metrics", {}).get("iv_rank")
-            except Exception:
+                chain = _fetch_options_chain(ticker)
+                iv_metrics = chain.get("iv_metrics") or {}
+                iv_rank = iv_metrics.get("iv_rank")
+                atm_iv = iv_metrics.get("atm_iv")
+            except Exception:  # pylint: disable=broad-exception-caught
                 iv_rank = None
+            if iv_rank is None and atm_iv is not None:
+                hist_rank = iv_history.rank(ticker, float(atm_iv), today=mcal.exchange_today(ticker))
+                iv_rank = hist_rank.iv_rank
 
-        if iv_rank is None:
-            iv_regime = "unknown"
-        elif iv_rank > 70:
-            iv_regime = "high"
-        elif iv_rank < 30:
-            iv_regime = "low"
+        try:
+            hist = data_provider.get_hist(ticker, period="3mo")
+            if not hist.empty and len(hist) >= 21:
+                rets = total_returns(hist).tail(21).dropna()
+                if len(rets) >= 15:
+                    rv_30d = float(rets.std() * np.sqrt(252))
+                    if atm_iv is not None and rv_30d > 0:
+                        iv_to_rv = round(float(atm_iv) / rv_30d, 3)
+        except Exception:  # pylint: disable=broad-exception-caught
+            pass
+
+        if iv_rank is not None:
+            iv_regime = "high" if iv_rank > 70 else ("low" if iv_rank < 30 else "normal")
+        elif iv_to_rv is not None:
+            iv_regime = "high" if iv_to_rv >= 1.25 else ("low" if iv_to_rv <= 0.90 else "normal")
         else:
-            iv_regime = "normal"
+            iv_regime = "unknown"
 
-        strategy_name = "Bull Call Spread"
-        strategy_desc = "Buy ATM Call + Sell OTM Call. Defined risk, moderate bullish."
-        legs = []
+        # Check upcoming earnings so credit/short-gamma trades are flagged or avoided
+        earnings_days: float | None = None
+        earnings_date: str | None = None
+        warnings: list[str] = []
+        try:
+            corp = get_corporate_events(ticker, use_quote=False)
+            if corp.next_earnings and corp.next_earnings.days_until is not None:
+                earnings_days = float(corp.next_earnings.days_until)
+                earnings_date = corp.next_earnings.start
+        except Exception:  # pylint: disable=broad-exception-caught
+            pass
 
-        if composite_score >= 75 and iv_regime in ("high", "normal") and risk_tolerance in ("medium", "high"):
-            strategy_name = "Synthetic Long 2:1"
-            strategy_desc = "Sell 2x OTM Put + Buy 1x ATM Call. Aggressive bullish, uses rich put premiums."
-        elif composite_score >= 70 and direction == "bullish":
-            strategy_name = "LEAPS Call"
-            strategy_desc = "Buy deep ITM Call with DTE 300+. Low time decay, high delta."
+        imminent_earnings = earnings_days is not None and 0.0 <= earnings_days <= 30.0
+        if imminent_earnings:
+            warnings.append(
+                f"Earnings in {earnings_days:.1f} days ({earnings_date}): avoid short-gamma credit spreads "
+                "across earnings without an explicit event plan; evaluate post-earnings IV crush."
+            )
+
+        defined_risk = True
+        target_dte = "45-60 DTE"
+        exit_plan: dict[str, Any] = {
+            "profit_target": "Take 50% of max profit on credit structures; 50-100% on debit spreads",
+            "stop_loss": "Close at 1R (planned risk limit) or thesis invalidation",
+            "time_stop": "21 DTE for short premium; 50% remaining life for long premium",
+            "earnings_rule": "Close or reduce before earnings unless explicitly structured for the event",
+        }
+
+        if direction == "bearish":
+            if iv_regime == "high" and not imminent_earnings:
+                strategy_name = "Bear Call Spread"
+                strategy_desc = "Sell OTM Call + Buy further OTM Call. Defined risk credit spread selling rich IV."
+                target_dte = "30-45 DTE"
+            else:
+                strategy_name = "Bear Put Spread"
+                strategy_desc = "Buy ATM/ITM Put + Sell OTM Put. Defined risk debit spread."
+                target_dte = "45-60 DTE"
         elif direction == "bullish":
-            strategy_name = "Bull Call Spread"
-            strategy_desc = "Buy ATM Call + Sell OTM Call. Defined risk, moderate bullish."
-        elif direction == "neutral" and iv_regime == "high":
-            strategy_name = "Iron Condor"
-            strategy_desc = "Sell OTM Put spread + Call spread. Range-bound with high IV."
-        elif direction == "neutral":
-            strategy_name = "Cash-Secured Put"
-            strategy_desc = "Sell ATM/OTM Put. Collect premium, ready to own stock at discount."
+            if (
+                allow_undefined_risk
+                and composite_score >= 75
+                and iv_regime in ("high", "normal")
+                and risk_tolerance == "high"
+                and not imminent_earnings
+            ):
+                strategy_name = "Synthetic Long 2:1"
+                strategy_desc = "Sell 2x OTM Put + Buy 1x ATM Call. Undefined downside risk (explicitly enabled)."
+                defined_risk = False
+                target_dte = "60-90 DTE"
+                warnings.append("UNDEFINED RISK: size by -20%/+20 IV stress loss, never by margin alone.")
+            elif iv_regime == "high" and not imminent_earnings:
+                strategy_name = "Bull Put Spread"
+                strategy_desc = "Sell OTM Put (~0.30 delta) + Buy further OTM Put. Defined risk, harvests rich skew."
+                target_dte = "30-45 DTE"
+            elif composite_score >= 70 and iv_regime in ("low", "normal"):
+                strategy_name = "LEAPS Call"
+                strategy_desc = "Buy deep ITM Call (~0.75-0.80 delta, 300+ DTE). Defined risk, low theta drag."
+                target_dte = "300+ DTE"
+                exit_plan["time_stop"] = "Roll or close at 90-120 DTE remaining"
+            else:
+                strategy_name = "Bull Call Spread"
+                strategy_desc = "Buy ATM/ITM Call (~0.60 delta) + Sell OTM Call (~0.30 delta). Defined risk debit spread."
+                target_dte = "45-60 DTE"
+        else:  # neutral
+            if iv_regime == "high" and not imminent_earnings:
+                strategy_name = "Iron Condor"
+                strategy_desc = "Sell OTM Put spread + OTM Call spread (~0.16-0.20 short delta). Defined risk."
+                target_dte = "30-45 DTE"
+            elif allow_undefined_risk and not imminent_earnings:
+                strategy_name = "Cash-Secured Put"
+                strategy_desc = "Sell OTM Put backed 100% by cash; ready to take assignment at discount."
+                defined_risk = False
+                target_dte = "30-45 DTE"
+            else:
+                strategy_name = "Long Calendar Spread"
+                strategy_desc = "Sell front-month ATM option + Buy back-month ATM option. Defined risk, benefits from vol expansion."
+                target_dte = "Front 25-35 DTE / Back 55-75 DTE"
 
+        iv_note = (
+            f"IV rank {iv_rank:.0f} ({iv_regime})"
+            if iv_rank is not None
+            else (
+                f"IV/RV_30d={iv_to_rv:.2f} ({iv_regime}; 1Y IV rank history not yet available)"
+                if iv_to_rv is not None
+                else "IV regime unknown (historical IV rank and chain IV unavailable)"
+            )
+        )
         rationale = [
-            f"Score {composite_score} with verdict '{verdict}' → {direction} outlook",
-            (
-                f"IV rank {iv_rank:.0f} ({iv_regime})"
-                if iv_rank is not None
-                else f"IV regime: {iv_regime} (historical IV rank unavailable)"
-            ),
-            f"Risk tolerance: {risk_tolerance}",
+            f"Score {composite_score} with verdict '{verdict}' -> {direction} outlook",
+            iv_note,
+            f"Risk tolerance: {risk_tolerance}; defined_risk_only={not allow_undefined_risk}",
+            f"Target DTE: {target_dte}",
         ]
+        warnings.extend([
+            "Compare 4-5 expiries with analyze_options and size via size_position before entry.",
+            "Check liquidity (spread <= 20% of mid, OI >= 100) and use limit orders only.",
+        ])
 
         suggest_result = {
             "ticker": ticker,
             "timestamp": utc_iso(),
             "strategy_name": strategy_name,
             "strategy_description": strategy_desc,
-            "legs": legs,
+            "defined_risk": defined_risk,
+            "target_dte": target_dte,
+            "iv_regime": iv_regime,
+            "iv_rank": iv_rank,
+            "atm_iv": round(float(atm_iv), 4) if atm_iv is not None else None,
+            "rv_30d": round(float(rv_30d), 4) if rv_30d is not None else None,
+            "iv_to_rv_ratio": iv_to_rv,
+            "earnings_days": round(earnings_days, 1) if earnings_days is not None else None,
+            "legs": [],
             "rationale": rationale,
             "max_profit": "See Greeks in analyze_options for detailed payoff",
             "max_loss": None,
             "breakeven": None,
             "risk_reward_ratio": None,
-            "warnings": [
-                "Run analyze_options with actual strikes for precise Greeks and payoff.",
-                "Verify IV regime and DTE before entry.",
-            ],
+            "exit_plan": exit_plan,
+            "warnings": warnings,
         }
         result_cache.set("suggest_options_strategy", ticker, cache_params, suggest_result)
         return suggest_result
