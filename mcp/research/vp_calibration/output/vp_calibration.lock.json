@@ -1,0 +1,13 @@
+{
+  "code_files": [
+    "research/vp_calibration/walk_forward.py",
+    "src/trading_mcp/analysis/signal_engine.py",
+    "src/trading_mcp/analysis/volume_profile.py"
+  ],
+  "code_sha256": "77d05762fd1c32b3cbf1f3c85325e55bc2ce9d75b763c232c95139f1f4767545",
+  "data_manifest": "493 symbols; sha256=3046625dca264846",
+  "data_sha256": "3046625dca2648460950825f7bef3bf64dc4cea6fa40327f1d4ff5629faf8e60",
+  "file": "vp_calibration.json",
+  "fingerprint": "897e620a007b5eacb53e00163ab3b2abd2325e328be33960cdead9528b6c6204",
+  "version": "1.0.0"
+}

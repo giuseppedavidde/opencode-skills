@@ -1,12 +1,12 @@
 {
-  "generated_at": "2026-11-28T17:19:24.147216+00:00",
+  "generated_at": "2026-11-28T18:16:30.373249+00:00",
   "mode": "offline",
   "estimator": "chars/4.0",
   "schema_tax": {
     "tool_count": 22,
     "description_tokens": 1482,
     "with_input_schema_only_tokens": 4517,
-    "with_output_schema_tokens": 19408,
+    "with_output_schema_tokens": 19460,
     "per_tool": [
       {
         "tool": "fetch_stock_data",
@@ -84,7 +84,7 @@
         "tool": "get_macro_context",
         "description_tokens": 190,
         "input_schema_tokens": 16,
-        "output_schema_tokens": 774
+        "output_schema_tokens": 826
       },
       {
         "tool": "clear_macro_cache",
@@ -184,7 +184,7 @@
     "scenarios_measured": 3,
     "mean_savings_tokens_per_call": 395,
     "schema_break_even_calls": 50,
-    "schema_tax_pct_of_one_call": 4913.4
+    "schema_tax_pct_of_one_call": 4926.6
   },
   "limitations": [
     "Token counts are estimated as len(text)/4, not tokenizer-exact.",

@@ -21,7 +21,7 @@ so a client knows the payload shape before the first call.
 | `analyze_options` | Analysis | Multi-leg options: American BBSR/European Greeks, payoff, stress, earnings move |
 | `gex_analysis` | Analysis | Gamma exposure, gamma flip, call/put walls |
 | `breakout_context` | Analysis | Momentum bias guard + conditional breakout trigger |
-| `get_macro_context` | Macro | VIX, VIX3M, DXY, Fed, regime, dynamic weights |
+| `get_macro_context` | Macro | VIX, VIX3M, DXY, Fed, regime, US macro & OpEx/Quad-Witching/VIX calendar |
 | `clear_macro_cache` | Macro | Force a macro refresh |
 | `get_skill_knowledge` | Knowledge | On-demand skill knowledge from SKILL.md |
 | `suggest_options_strategy` | Options | Defined-risk strategy recommendation from verdict, IV/RV and earnings |
@@ -144,6 +144,15 @@ the thresholds without re-locking flips `artifact_verified` to false instead
 of silently changing results.
 Re-lock after an intentional change:
 `python -m trading_mcp.calibration research/breakout_calibration/output/thresholds.json`.
+
+The Volume Profile mean-reversion rule has its own purged walk-forward study in
+[`research/vp_calibration/`](research/vp_calibration/output/report.md)
+(`vp_calibration.json` + `vp_calibration.lock.json` with `payload+code+data`
+provenance). On 489 point-in-time S&P 500 names (9,988 strictly non-overlapping
+OOS observations across 7 purged folds, 2014–2026), OOS Brier (`0.2339`) did
+not beat the naive base rate (`0.2336`), so `signal_engine.py` rejects the
+probability curve and surfaces `validation_status="walk_forward_tested_no_edge"`.
+Re-run: `python -m research.vp_calibration.run_calibration`.
 
 `src/trading_mcp/schemas.py` is the shared analysis *vocabulary* (unified
 verdict, macro score, sentiment sub-scores) used across skills — not the wire

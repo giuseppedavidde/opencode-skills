@@ -46,10 +46,19 @@ import pandas as pd
 
 from trading_mcp.analysis.ta_core import event_gap_estimate
 from trading_mcp.analysis.volume_profile import get_profile_levels, zone_of
-from trading_mcp.calibration import accept_probability_artifact, load_artifact
+from trading_mcp.calibration import (
+    ACCEPTED_VALIDATION_METHODS,
+    accept_probability_artifact,
+    load_artifact,
+)
 from trading_mcp.weights_config import config_home
 
 logger = logging.getLogger(__name__)
+
+_MCP_ROOT = Path(__file__).resolve().parents[3]
+_BUNDLED_VP_CALIBRATION = (
+    _MCP_ROOT / "research" / "vp_calibration" / "output" / "vp_calibration.json"
+)
 
 HORIZON_DAYS = 120
 HORIZON_UNIT = "trading_days"
@@ -85,11 +94,16 @@ _NOT_EARNINGS_TYPES = ("ETF", "INDEX", "CRYPTOCURRENCY", "CURRENCY", "FUTURE", "
 # ── Calibration artifact (SIG-19) ────────────────────────────────────────
 
 def vp_calibration_path() -> Path:
-    """``$TRADING_VP_CALIBRATION_FILE`` or ``<config>/opencode/calibrations/vp_calibration.json``."""
+    """Resolve VP calibration artifact: env override -> user config -> bundled research artifact."""
     env = os.environ.get("TRADING_VP_CALIBRATION_FILE", "").strip()
     if env:
         return Path(env)
-    return config_home() / "opencode" / "calibrations" / "vp_calibration.json"
+    user_path = config_home() / "opencode" / "calibrations" / "vp_calibration.json"
+    if user_path.exists():
+        return user_path
+    if _BUNDLED_VP_CALIBRATION.exists():
+        return _BUNDLED_VP_CALIBRATION
+    return user_path
 
 
 def _calibrated_hit_rate(extension_score: float, payload: dict[str, Any]) -> float | None:
@@ -102,22 +116,56 @@ def _calibrated_hit_rate(extension_score: float, payload: dict[str, Any]) -> flo
 
 
 def calibration_status(extension_score: float | None, path: str | Path | None = None) -> dict[str, Any]:
-    """Calibrated hit rate only from an accepted artifact; else ``None`` and the reason."""
+    """Calibrated hit rate only from an accepted artifact; else ``None`` and honest validation state."""
     target = Path(path) if path else vp_calibration_path()
-    artifact = load_artifact(target, name="vp_calibration", source="vp_calibration")
-    out: dict[str, Any] = {"hit_rate_calibrated": None, "calibration_status": "not_calibrated",
-                           "calibration_file": None, "calibration_note": "no calibration artifact"}
+    artifact = load_artifact(
+        target,
+        name="vp_calibration",
+        source="vp_calibration",
+        code_root=_MCP_ROOT,
+    )
+    out: dict[str, Any] = {
+        "hit_rate_calibrated": None,
+        "calibration_status": "not_calibrated",
+        "calibration_file": None,
+        "calibration_note": "no calibration artifact",
+        "calibration_provenance": None,
+        "calibration_verified": None,
+        "validation_status": VALIDATION_STATUS,
+        "validation_note": VALIDATION_NOTE,
+    }
     if artifact is None:
         return out
     out["calibration_file"] = str(target)
+    out["calibration_provenance"] = artifact.provenance
+    out["calibration_verified"] = artifact.verified
     accepted, reason = accept_probability_artifact(artifact)
     if not accepted:
         out.update(calibration_status="rejected", calibration_note=reason)
+        val = artifact.payload.get("validation") or {}
+        if artifact.verified and str(val.get("method") or "") in ACCEPTED_VALIDATION_METHODS:
+            out["validation_status"] = "walk_forward_tested_no_edge"
+            out["validation_note"] = (
+                f"Purged walk-forward tested ({val.get('n_oos_obs')} OOS obs, "
+                f"{val.get('oos_start')}..{val.get('oos_end')}): {reason}. "
+                "Do not rely on VP extension as a standalone probability edge."
+            )
         return out
     rate = _calibrated_hit_rate(extension_score, artifact.payload) if extension_score is not None else None
-    out.update(calibration_status="calibrated" if rate is not None else "rejected",
-               calibration_note=reason if rate is not None else "artifact has no isotonic curve",
-               hit_rate_calibrated=rate)
+    if rate is not None:
+        val = artifact.payload.get("validation") or {}
+        out.update(
+            calibration_status="calibrated",
+            calibration_note=reason,
+            hit_rate_calibrated=rate,
+            validation_status="calibrated_walk_forward",
+            validation_note=(
+                f"Purged walk-forward validated ({val.get('n_oos_obs')} OOS obs, "
+                f"{val.get('oos_start')}..{val.get('oos_end')}): {reason}."
+            ),
+        )
+    else:
+        out.update(calibration_status="rejected", calibration_note="artifact has no isotonic curve")
     return out
 
 

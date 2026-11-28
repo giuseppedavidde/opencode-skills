@@ -1,5 +1,5 @@
 {
-  "contract_version": "4.1.0",
+  "contract_version": "4.2.0",
   "tools": {
     "analyze_options": {
       "description": "Analyze a multi-leg options position.\n\nComputes Greeks per leg and total, payoff scenarios at 100 price levels,\nbreak-even points, probabilities (ITM/OTM, profit), and strategy classification\nusing the Options Playbook framework.\n\nSupports multi-expiry positions (calendar spreads, diagonal spreads): each\nleg dict may carry an optional ``expiry`` key (YYYY-MM-DD). Per-leg expiry\ntakes precedence over the global ``expiry`` parameter.",
@@ -190,7 +190,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -767,7 +767,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sector": {
@@ -1087,7 +1087,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -1464,7 +1464,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -1641,7 +1641,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -1775,7 +1775,7 @@
             "type": "string"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -2275,7 +2275,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -2608,7 +2608,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "selected_expiry": {
@@ -3153,7 +3153,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -3319,7 +3319,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -3584,7 +3584,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -3604,6 +3604,19 @@
               }
             ],
             "default": null
+          },
+          "upcoming_events": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Upcoming US macro releases (FOMC, CPI, PCE, NFP) and OpEx/Quad Witching/VIX expiries"
           },
           "vix": {
             "anyOf": [
@@ -3789,7 +3802,7 @@
             "type": "array"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "section": {
@@ -4113,7 +4126,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "source": {
@@ -4313,7 +4326,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -4628,7 +4641,7 @@
             "type": "object"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -4829,7 +4842,7 @@
             "type": "array"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -5102,7 +5115,7 @@
             "type": "boolean"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -5446,7 +5459,7 @@
             "type": "array"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -5678,7 +5691,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -5975,7 +5988,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -6249,7 +6262,7 @@
             "default": null
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sources": {
@@ -6512,7 +6525,7 @@
             "type": "integer"
           },
           "schema_version": {
-            "default": "4.1.0",
+            "default": "4.2.0",
             "type": "string"
           },
           "sharpe_lookback": {

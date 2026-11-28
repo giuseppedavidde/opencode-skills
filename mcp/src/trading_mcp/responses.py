@@ -45,7 +45,7 @@ from trading_mcp.timeutil import iso, utc_iso
 
 # Bump when a payload shape changes. The contract snapshot in
 # ``docs/contract/tools.json`` records it, and CI fails on drift without a bump.
-CONTRACT_VERSION = "4.1.0"
+CONTRACT_VERSION = "4.2.0"
 
 
 class PayloadModel(BaseModel):

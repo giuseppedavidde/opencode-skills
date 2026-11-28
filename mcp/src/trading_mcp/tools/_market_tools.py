@@ -11,6 +11,7 @@ from typing import Any
 from fastmcp import FastMCP
 
 from trading_mcp.analysis.macro import Regime, current_regime, get_dynamic_weights
+from trading_mcp.data.macro_calendar import clear_macro_calendar_cache, upcoming_macro_events
 from trading_mcp.data.macro_inputs import MACRO_SYMBOLS, clear_crypto_context_cache, collect_macro_inputs
 from trading_mcp.data.provider import data_provider
 from trading_mcp.data.risk_free import get_risk_free_provider
@@ -52,6 +53,8 @@ def _fetch_macro_context() -> dict[str, Any]:
     warnings = list(inputs.warnings)
     if regime is Regime.UNKNOWN:
         warnings.append("regime UNKNOWN: required inputs missing; window set to DEFENSIVE")
+    calendar = upcoming_macro_events(horizon_days=30)
+    warnings.extend(calendar.get("warnings") or [])
     sources = sorted({item.source for item in (vix, vix3m, inputs.spx, inputs.dxy, rate, inputs.btc,
                                                inputs.btc_dominance, inputs.fear_greed) if item.source})
     return {
@@ -78,6 +81,7 @@ def _fetch_macro_context() -> dict[str, Any]:
         "regime": regime_state.model_dump(mode="json"),
         "inputs": {name: getattr(inputs, name).model_dump(mode="json") for name in (
             "vix", "vix3m", "spx", "dxy", "rate", "btc", "btc_dominance", "fear_greed")},
+        "upcoming_events": calendar,
         "dynamic_weights_stock": get_dynamic_weights(regime, is_crypto=False),
         "dynamic_weights_crypto": get_dynamic_weights(regime, is_crypto=True),
     }
@@ -127,6 +131,7 @@ def register_market_tools(mcp_server: FastMCP) -> None:
         removed = data_provider.clear_symbols(MACRO_SYMBOLS.values(), disk=True)
         get_risk_free_provider().invalidate()
         clear_crypto_context_cache()
+        clear_macro_calendar_cache()
         logger.info("Macro caches cleared by user request: %s", removed)
         return {
             "status": "ok",

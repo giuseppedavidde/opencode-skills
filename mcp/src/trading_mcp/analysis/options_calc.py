@@ -35,6 +35,7 @@ from scipy.special import ndtr
 
 from trading_mcp.analysis import event_risk, iv_history, iv_surface, liquidity, options_market, pricing
 from trading_mcp.analysis.options_market import MarketContext, build_context, check_spot, load_chains
+from trading_mcp.data import macro_calendar
 from trading_mcp.data import market_calendar as mcal
 from trading_mcp.timeutil import iso, utc_now
 
@@ -846,8 +847,11 @@ def analyze_options_position(  # pylint: disable=too-many-locals,too-many-branch
     stress: list[dict[str, Any]] = []
     structure = _structure(parsed, multiplier)
     name = classify(parsed)
-    events = event_risk.earnings_block(ctx, ctx.expiry_moment(leg_expiries[-1]), expirations, views)
+    last_expiry_moment = ctx.expiry_moment(leg_expiries[-1])
+    events = event_risk.earnings_block(ctx, last_expiry_moment, expirations, views)
     ex_divs = event_risk.ex_dividends_before(ctx, date.fromisoformat(leg_expiries[-1]))
+    macro_events = macro_calendar.macro_events_before(last_expiry_moment, now=moment)
+    warnings.extend(macro_events.get("warnings") or [])
     if valuer.complete or single_expiry:
         payoff = payoff_analysis(valuer, S, t_h, sigma_ref if sigma_ref else 0.5,
                                  sorted({leg.strike for leg in parsed}))
@@ -881,6 +885,30 @@ def analyze_options_position(  # pylint: disable=too-many-locals,too-many-branch
                                  "gap and IV-crush risk"})
     if events.get("note") and "unknown" in events["note"]:
         warnings.append(events["note"])
+    near_macro = [
+        ev for ev in macro_events.get("events") or []
+        if ev.get("kind") in macro_calendar.HIGH_IMPACT_KINDS and float(ev.get("days_until", 999)) <= 7.0
+    ]
+    if near_macro:
+        summary = ", ".join(f"{ev['kind']} {ev['date']}" for ev in near_macro)
+        flags.append({
+            "flag": "macro_event_within_7d",
+            "severity": "warning",
+            "legs": [],
+            "message": f"high-impact US macro release within 7 days before expiry: {summary}",
+        })
+    quad_dates = {
+        ev["date"] for ev in macro_events.get("events") or []
+        if ev.get("kind") == "QUAD_WITCHING"
+    }
+    quad_legs = [row["label"] for row in leg_rows if row["expiry"] in quad_dates]
+    if quad_legs:
+        flags.append({
+            "flag": "quad_witching_expiry",
+            "severity": "info",
+            "legs": quad_legs,
+            "message": "leg expires on quarterly Quad Witching OpEx: elevated pin/volume volatility",
+        })
     flags += management_flags(parsed, leg_rows, payoff, pnl_total, structure, S, t_h, sigma_ref)
     max_profit = payoff["max_profit"] if payoff else None
     max_loss = payoff["max_loss"] if payoff else None
@@ -924,7 +952,11 @@ def analyze_options_position(  # pylint: disable=too-many-locals,too-many-branch
         "scenarios": scenarios,
         "stress_tests": stress,
         "management_flags": flags,
-        "events": {"earnings": events, "ex_dividends_before_last_expiry": ex_divs},
+        "events": {
+            "earnings": events,
+            "ex_dividends_before_last_expiry": ex_divs,
+            "macro_events_before_last_expiry": macro_events,
+        },
         "recommendations": _recommendations(flags, pnl_total, payoff, S, name),
         "dividends": ctx.dividend_stamp(t_h),
         "rates": {e: ctx.rate(ctx.tte(e)).model_dump() for e in leg_expiries},

@@ -377,11 +377,12 @@ const NODES = [
 
   // col 5
   { id: "mcp_trading", col: 5, type: "ext", label: "Trading MCP (22 tools)", file: "mcp/README.md",
-    desc: "Local editable Python MCP server (contract v4.1.0, locked via <code>mcp/requirements.lock</code>) installed by <code>setup-trading-mcp.sh</code>. Exposes 22 typed tools: market data, American BBSR options pricing, forward-variance earnings moves, GEX, defined-risk strategy selection, account profile, US sizing, SPY beta-weighted portfolio risk, recommendation journal, and live health.",
+    desc: "Local editable Python MCP server (contract v4.2.0, locked via <code>mcp/requirements.lock</code>) installed by <code>setup-trading-mcp.sh</code>. Exposes 22 typed tools: market data, American BBSR options pricing, forward-variance earnings moves, automated US macro/OpEx/Quad-Witching/VIX calendar, purged walk-forward VP calibration, GEX, defined-risk strategy selection, account profile, US sizing, SPY beta-weighted portfolio risk, recommendation journal, and live health.",
     rules: [
       "Tools have the trading_ prefix in OpenCode and trading/* in VS Code; ToolCallObserver audits every call.",
       "Results bypass auto-headroom compression so numeric payloads arrive intact.",
-      "analyze_stock enforces 10-day earnings blackout, gap-adjusted R/R, regime scaling, and empirical base rate.",
+      "get_macro_context and analyze_options automatically embed official Fed/BLS/BEA FOMC, CPI, PCE, NFP plus deterministic OpEx, Quad Witching, and VIX expiry dates.",
+      "analyze_stock enforces 10-day earnings blackout, gap-adjusted R/R, regime scaling, empirical base rate, and locked purged walk-forward VP calibration (payload+code+data provenance).",
       "Every response includes as_of, sources, freshness, degraded, and warnings with zero invented numbers on errors."
     ] },
   { id: "mcp_headroom", col: 5, type: "ext", label: "Headroom MCP & store", file: "setup-headroom.sh",

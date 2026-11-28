@@ -42,6 +42,10 @@ class MacroContextResponse(ToolResponse):
     macro_window: str | None = None
     regime: dict[str, Any] = Field(default_factory=dict)
     inputs: dict[str, Any] = Field(default_factory=dict)
+    upcoming_events: dict[str, Any] | None = Field(
+        default=None,
+        description="Upcoming US macro releases (FOMC, CPI, PCE, NFP) and OpEx/Quad Witching/VIX expiries",
+    )
     dynamic_weights_stock: dict[str, float] = Field(default_factory=dict)
     dynamic_weights_crypto: dict[str, float] = Field(default_factory=dict)
 

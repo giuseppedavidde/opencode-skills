@@ -1,6 +1,6 @@
 # Token benchmark — MCP vs raw data + skill text
 
-Generated: 2026-11-28T17:19:24.147216+00:00 (mode: `offline`)
+Generated: 2026-11-28T18:16:30.373249+00:00 (mode: `offline`)
 Estimator: `chars/4.0`
 
 ## Per-scenario context cost
@@ -16,7 +16,7 @@ Estimator: `chars/4.0`
 - Tools: **22**
 - Descriptions: **1,482** tokens
 - With input schemas only: **4,517** tokens
-- With input + output schemas: **19,408** tokens
+- With input + output schemas: **19,460** tokens
 - Break-even over measured calls: **50** calls
 
 ## Method
