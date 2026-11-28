@@ -68,13 +68,36 @@ from trading_mcp.weights_config import load_weights, get_weights
 
 WEIGHTS_CONFIG = load_weights()
 
+
+def _secret_from_file(env_name: str) -> str | None:
+    """Read a secret from the file named by ``env_name``; never log its content.
+
+    Returns ``None`` when the variable is unset/empty, on a read error, or
+    when the file holds only whitespace.
+    """
+    raw_path = os.environ.get(env_name, "").strip()
+    if not raw_path:
+        return None
+    try:
+        value = Path(raw_path).expanduser().read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return value or None
+
+
 # FMP API key (optional — fundamentals still work via yfinance without it)
-FMP_API_KEY: str | None = os.environ.get("TRADING_FMP_API_KEY") or os.environ.get("FMP_API_KEY") or None
+FMP_API_KEY: str | None = (
+    os.environ.get("TRADING_FMP_API_KEY")
+    or os.environ.get("FMP_API_KEY")
+    or _secret_from_file("TRADING_FMP_API_KEY_FILE")
+    or None
+)
 
 # Alpha Vantage API key (optional — free tier: 25 calls/day, sufficient for enrichment)
 ALPHA_VANTAGE_API_KEY: str | None = (
     os.environ.get("TRADING_AV_API_KEY")
     or os.environ.get("ALPHA_VANTAGE_API_KEY")
+    or _secret_from_file("TRADING_AV_API_KEY_FILE")
     or None
 )
 

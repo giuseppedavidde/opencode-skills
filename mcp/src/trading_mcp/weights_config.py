@@ -16,6 +16,9 @@ Structure of the composite (all scores on one 0-100 scale, 50 = neutral):
   multi-timeframe, market structure, technical indicators).
 - :class:`IndicatorWeights`: weight of each technical indicator inside the
   "technical indicators" component of Price Action.
+- :class:`ModifierScale`: scale factor of each modifier adjustment applied
+  to a dimension score (multi-timeframe, SOT/Weis, squeeze, earnings
+  surprise, 6-clue, market structure).
 
 The user file is ``$TRADING_WEIGHTS_FILE``, else
 ``$XDG_CONFIG_HOME/opencode/weights.json``, else
@@ -183,6 +186,20 @@ class ComponentWeights(BaseModel):
                 "market_structure": self.pa_market_structure, "technical": self.pa_technical}
 
 
+class ModifierScale(BaseModel):
+    """Scale factors for modifier adjustments (all scores on 0-100, 50 = neutral)."""
+
+    multi_timeframe: float = Field(default=0.2, ge=0.0, le=1.0)
+    sot_weis_wave: float = Field(default=0.2, ge=0.0, le=1.0)
+    squeeze_play: float = Field(default=0.2, ge=0.0, le=1.0)
+    earnings_surprise: float = Field(default=0.2, ge=0.0, le=1.0)
+    clue6_test: float = Field(default=0.2, ge=0.0, le=1.0)
+    market_structure: float = Field(default=0.10, ge=0.0, le=1.0)
+
+    def to_dict(self) -> dict[str, float]:
+        return dict(self.model_dump())
+
+
 class WeightsConfig(BaseModel):
     """Complete scoring weights configuration (priors, not fitted)."""
 
@@ -190,6 +207,7 @@ class WeightsConfig(BaseModel):
     crypto: CryptoWeights = Field(default_factory=CryptoWeights)
     indicators: IndicatorWeights = Field(default_factory=IndicatorWeights)
     components: ComponentWeights = Field(default_factory=ComponentWeights)
+    modifier_scale: ModifierScale = Field(default_factory=ModifierScale)
     kind: str = WEIGHTS_KIND
 
 
@@ -201,7 +219,7 @@ def load_weights(path: Optional[Path] = None) -> WeightsConfig:
 
     Returns:
         WeightsConfig loaded from file, or defaults if file not found/invalid.
-        Unknown keys (for example the retired ``modifier_scale``) are ignored.
+        Unknown keys are ignored.
     """
     filepath = path or DEFAULT_WEIGHTS_PATH
     if not filepath.exists():

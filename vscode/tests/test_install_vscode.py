@@ -484,3 +484,55 @@ def test_verify_user_detects_browser_instructions_drift(tmp_path: Path) -> None:
     assert verify.returncode == 1
     assert "browser instructions" in verify.stdout
 
+
+
+def test_mcp_entries_defer_no_tools_so_the_server_starts_with_the_session(home: Path) -> None:
+    servers = json.loads((home / ".copilot" / "mcp-config.json").read_text(encoding="utf-8"))["mcpServers"]
+    for name, spec in servers.items():
+        assert spec.get("deferTools") == "never", name
+
+
+def test_user_settings_autostart_is_a_value_that_vscode_accepts(tmp_path: Path) -> None:
+    add_fake_mcp_runtimes(tmp_path)
+    settings = tmp_path / ".config" / "Code" / "User" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"chat.mcp.autostart": "all"}), encoding="utf-8")
+
+    result = run_installer(tmp_path, "--target", "user")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(settings.read_text(encoding="utf-8"))["chat.mcp.autostart"] == "newAndOutdated"
+    assert "invalid chat.mcp.autostart" in result.stdout
+
+
+def test_user_settings_autostart_added_to_existing_product(tmp_path: Path) -> None:
+    add_fake_mcp_runtimes(tmp_path)
+    settings = tmp_path / ".config" / "Code" / "User" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"editor.tabSize": 4}), encoding="utf-8")
+
+    result = run_installer(tmp_path, "--target", "user")
+    assert result.returncode == 0, result.stdout + result.stderr
+    data = json.loads(settings.read_text(encoding="utf-8"))
+    assert data["editor.tabSize"] == 4
+    assert data["chat.mcp.autostart"] == "newAndOutdated"
+    assert not (tmp_path / ".config" / "VSCodium" / "User").exists()
+
+
+def test_user_settings_autostart_keeps_user_value(tmp_path: Path) -> None:
+    add_fake_mcp_runtimes(tmp_path)
+    settings = tmp_path / ".config" / "Code" / "User" / "settings.json"
+    settings.parent.mkdir(parents=True)
+    settings.write_text(json.dumps({"chat.mcp.autostart": "onlyNew"}), encoding="utf-8")
+
+    result = run_installer(tmp_path, "--target", "user")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert json.loads(settings.read_text(encoding="utf-8"))["chat.mcp.autostart"] == "onlyNew"
+
+
+def test_headroom_proxy_unit_targets_canonical_binary() -> None:
+    unit = REPO / "vscode" / "systemd" / "headroom-proxy.service"
+    assert unit.is_file()
+    text = unit.read_text(encoding="utf-8")
+    assert "ExecStart=%h/.local/share/opencode/headroom-venv/bin/headroom proxy" in text
+    assert "WantedBy=default.target" in text
+    assert "Restart=on-failure" in text

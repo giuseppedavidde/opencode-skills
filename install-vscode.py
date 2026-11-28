@@ -1056,6 +1056,23 @@ def trading_runtime_check(executable: Path) -> tuple[str | None, str | None]:
     return None, warning
 
 
+# `deferTools: "never"` makes the Copilot harness load the tool list at
+# session start, so each MCP server connects and stays running instead of
+# waiting for the first tool call. opencode ignores the key.
+MCP_DEFER_TOOLS = "never"
+
+
+def vscode_mcp_spec(server: dict) -> dict:
+    """Return the VS Code form of an opencode MCP server entry.
+
+    The source entry stays unchanged: `deferTools` belongs to the VS Code and
+    Copilot harness only.
+    """
+    spec = dict(server)
+    spec.setdefault("deferTools", MCP_DEFER_TOOLS)
+    return spec
+
+
 def mcp_plan() -> McpPlan:
     """Decide which managed MCP servers the VS Code layer gets on this machine.
 
@@ -1077,7 +1094,7 @@ def mcp_plan() -> McpPlan:
             if error:
                 plan.missing[name] = f"{error}; {MCP_SETUP_HINTS['trading']}"
                 continue
-        plan.servers[name] = server
+        plan.servers[name] = vscode_mcp_spec(server)
     return plan
 
 
@@ -1085,22 +1102,39 @@ VSCODE_USER_PRODUCTS = ("Code", "Code - Insiders", "Code - OSS", "VSCodium")
 MCP_SERVER_KEYS = ("servers", "mcpServers")
 
 
-def vscode_user_mcp_files() -> list[Path]:
-    """Return the VS Code user MCP files: stable, Insiders, OSS, server, and profiles."""
+def vscode_user_dirs() -> list[Path]:
+    """Return the VS Code user folders: stable, Insiders, OSS, and the server."""
     override = os.environ.get("VSCODE_USER_DIR")
     if override:
-        user_dirs = [Path(override).expanduser()]
-    else:
-        config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
-        user_dirs = [config_home / product / "User" for product in VSCODE_USER_PRODUCTS]
-        user_dirs.append(Path.home() / ".vscode-server" / "data" / "User")
+        return [Path(override).expanduser()]
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    user_dirs = [config_home / product / "User" for product in VSCODE_USER_PRODUCTS]
+    user_dirs.append(Path.home() / ".vscode-server" / "data" / "User")
+    return user_dirs
+
+
+def vscode_user_mcp_files() -> list[Path]:
+    """Return the VS Code user MCP files: stable, Insiders, OSS, server, and profiles."""
     files: list[Path] = []
-    for user_dir in user_dirs:
+    for user_dir in vscode_user_dirs():
         candidates = [user_dir / "mcp.json"]
         profiles = user_dir / "profiles"
         if profiles.is_dir():
             candidates.extend(sorted(profiles.glob("*/mcp.json")))
         files.extend(path for path in candidates if path.is_file())
+    return files
+
+
+def vscode_user_settings_files() -> list[Path]:
+    """Return settings.json paths of installed VS Code products and their existing profiles."""
+    files: list[Path] = []
+    for user_dir in vscode_user_dirs():
+        if not user_dir.is_dir():
+            continue
+        files.append(user_dir / "settings.json")
+        profiles = user_dir / "profiles"
+        if profiles.is_dir():
+            files.extend(sorted(profiles.glob("*/settings.json")))
     return files
 
 
@@ -1567,6 +1601,44 @@ def user_layer_present() -> bool:
     )
 
 
+MCP_AUTOSTART_KEY = "chat.mcp.autostart"
+# VS Code 1.148 has no "all" value: "newAndOutdated" is the strongest setting,
+# and an unknown value turns autostart off.
+MCP_AUTOSTART_VALUES = ("never", "onlyNew", "newAndOutdated")
+MCP_AUTOSTART_VALUE = "newAndOutdated"
+
+
+def install_vscode_mcp_autostart(options: Options) -> None:
+    """Set `chat.mcp.autostart` so VS Code autostarts the MCP servers.
+
+    A valid value that the user already set stays, also with `--force`, because
+    the key is merged by hand and not through merge_json. A missing or invalid
+    value becomes `MCP_AUTOSTART_VALUE`; an invalid value (for example a removed
+    enum member) would otherwise disable autostart without a visible error.
+    """
+    for path in vscode_user_settings_files():
+        data: dict = {}
+        if path.is_file():
+            try:
+                data = load_json_file(path)
+            except Exception as exc:
+                options.warn(f"user settings: cannot parse {path} ({exc}); skipped")
+                continue
+        current = data.get(MCP_AUTOSTART_KEY)
+        if current in MCP_AUTOSTART_VALUES:
+            options.log(
+                f"OK   user settings: {path} keeps {MCP_AUTOSTART_KEY}={current!r}"
+            )
+            continue
+        if current is not None:
+            options.warn(
+                f"user settings: {path} has an invalid {MCP_AUTOSTART_KEY}={current!r}; "
+                f"set to {MCP_AUTOSTART_VALUE!r}"
+            )
+        data[MCP_AUTOSTART_KEY] = MCP_AUTOSTART_VALUE
+        write_json(path, data, options, "user settings", owned=True)
+
+
 def install_user(options: Options) -> None:
     """Install the VS Code layer at user scope (~/.copilot)."""
     home = Path.home()
@@ -1593,6 +1665,7 @@ def install_user(options: Options) -> None:
         destination = copilot / "mcp-config.json"
         install_mcp(destination, "mcpServers", options, plan)
         migrate_mcp_servers(vscode_user_mcp_files(), destination, "mcpServers", plan, options)
+        install_vscode_mcp_autostart(options)
         if options.workspace is not None and options.migrate_mcp:
             workspace = options.workspace.expanduser().resolve()
             if workspace.is_dir():
@@ -2094,6 +2167,20 @@ def verify_user(options: Options) -> tuple[list[str], list[str]]:
                     verify_legacy_mcp(
                         [workspace / ".vscode" / "mcp.json"], plan, problems, notes
                     )
+        for path in vscode_user_settings_files():
+            if not path.is_file():
+                continue
+            try:
+                settings = load_json_file(path)
+            except Exception as exc:
+                notes.append(f"user settings: cannot parse {path} ({exc})")
+                continue
+            if MCP_AUTOSTART_KEY not in settings:
+                problems.append(
+                    f"user settings: {MCP_AUTOSTART_KEY} missing from {path} (rerun the installer)"
+                )
+            else:
+                notes.append(f"user settings: {path} has {MCP_AUTOSTART_KEY}={settings[MCP_AUTOSTART_KEY]!r}")
     verify_hooks(copilot / "hooks", Path.home(), problems, notes, options)
     return problems, notes
 

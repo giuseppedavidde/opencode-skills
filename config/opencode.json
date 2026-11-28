@@ -125,7 +125,9 @@
         "TRADING_SKILLS_DIR": "{env:HOME}/.config/opencode/skills",
         "TRADING_TICKERS_DIR": "{env:HOME}/.config/opencode/skills/market-accumulation-scanner/data",
         "TRADING_CACHE_DIR": "{env:HOME}/.cache/trading_mcp/options",
-        "TRADING_DATA_CACHE_DIR": "{env:HOME}/.cache/trading_mcp/data"
+        "TRADING_DATA_CACHE_DIR": "{env:HOME}/.cache/trading_mcp/data",
+        "TRADING_FMP_API_KEY_FILE": "{env:HOME}/.config/opencode/fmp_api_key.txt",
+        "TRADING_AV_API_KEY_FILE": "{env:HOME}/.config/opencode/alpha_vantage_key.txt"
       },
       "enabled": true
     },

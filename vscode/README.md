@@ -45,6 +45,7 @@ in place and the run prints a warning. With `--force`, your file goes to
 | `config/AGENTS.md` | `~/.copilot/copilot-instructions.md` | Generated from [`copilot-instructions.md`](copilot-instructions.md) |
 | — | `~/.copilot/instructions/python.instructions.md` | From [`instructions/python.instructions.md`](instructions/python.instructions.md) |
 | `config/opencode.json` → `mcp` | `~/.copilot/mcp-config.json` | Portable `mcpServers` format |
+| `environment` value `{env:HOME}/...` | absolute path in `~/.copilot/mcp-config.json` | `{env:HOME}` resolves at install time: `TRADING_FMP_API_KEY_FILE` and `TRADING_AV_API_KEY_FILE` become `/home/<user>/.config/opencode/fmp_api_key.txt` and `alpha_vantage_key.txt`; the entry holds the path, never the key |
 | `plugins/verifica-gate` | `~/.copilot/hooks/verifica-gate.json` | `SubagentStop`, [`hooks/verifica_gate.py`](hooks/verifica_gate.py) |
 | `plugins/graphify` | `~/.copilot/hooks/graphify-reminder.json` | `SessionStart`, [`hooks/graphify_reminder.py`](hooks/graphify_reminder.py) |
 | — | `~/.copilot/hooks/agent-bootstrap.json` | `SubagentStart`, [`hooks/agent_bootstrap.py`](hooks/agent_bootstrap.py) |
@@ -345,6 +346,23 @@ The servers of `config/opencode.json` are managed entries. Each run updates
 them, and it removes a managed entry that is disabled or has no runtime.
 Other servers in the same file stay unchanged.
 
+The installer writes `"chat.mcp.autostart": "newAndOutdated"` into the user
+`settings.json` of each VS Code product that is already present, including
+every existing profile. VS Code 1.148 accepts only `never`, `onlyNew` and
+`newAndOutdated`: an unknown value (for example `all`) disables autostart, so
+the installer replaces it and prints a warning. A valid value that the user
+already set stays unchanged.
+
+The installer also writes `"deferTools": "never"` into every `mcpServers`
+entry. With this value the Copilot harness loads the tool list at session
+start, so the server process connects and stays running instead of waiting for
+the first tool call. The key stays in the VS Code files only; `config/opencode.json`
+does not change.
+
+The `headroom` proxy listens on `127.0.0.1:8787` and runs as the systemd user
+unit `vscode/systemd/headroom-proxy.service`. `./install.sh` links and enables
+this unit when the `headroom` binary exists.
+
 ### Migration from the legacy VS Code files
 
 VS Code marks an MCP server as "Migration available" when the server is in a
@@ -466,6 +484,8 @@ already, and the user layer uses `~/.copilot/mcp-config.json`.
 
 ```bash
 python3 install-vscode.py --verify --target user
+systemctl --user status headroom-proxy.service
+headroom doctor
 ```
 
 The check compares every generated file byte for byte with the current
@@ -503,3 +523,5 @@ checks the generated layer, the safe overwrite rules and the portable sources.
 - The graphify reminder sees a graph only in the session folder or its parents.
 - Remote sessions (SSH, WSL, containers): run `./install.sh` on the remote host.
   `~/.copilot` belongs to the machine where the runtime runs.
+- `headroom-proxy.service` needs `systemd --user`. Without systemd, start the
+  proxy by hand: `~/.local/share/opencode/headroom-venv/bin/headroom proxy`.

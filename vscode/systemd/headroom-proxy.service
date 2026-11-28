@@ -1,0 +1,14 @@
+[Unit]
+Description=Headroom context compression proxy (127.0.0.1:8787)
+Documentation=file://%h/.config/opencode/opencode-skills/vscode/README.md
+After=network.target
+ConditionFileIsExecutable=%h/.local/share/opencode/headroom-venv/bin/headroom
+
+[Service]
+Type=simple
+ExecStart=%h/.local/share/opencode/headroom-venv/bin/headroom proxy
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

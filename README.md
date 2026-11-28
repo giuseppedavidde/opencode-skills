@@ -180,16 +180,21 @@ install, and keep the `{env:HOME}` form of the entry.
 ### 7. API keys & secrets
 
 ```bash
-# Alpha Vantage (required for the alphavantage MCP)
-echo 'YOUR_KEY' > ~/.config/opencode/alpha_vantage_key.txt
-# or: export ALPHA_VANTAGE_API_KEY='YOUR_KEY'
-
-# FMP (for LGBM trader / fundamental data)
-echo 'YOUR_FMP_KEY' > ~/.config/opencode/fmp_api_key.txt
-
-# Decrypt the bundled secrets file (FMP, etc.)
+# Decrypt the bundled secrets file (FMP, Alpha Vantage)
 ./scripts/decrypt_secrets.sh
+
+# Or write the key files by hand
+echo 'YOUR_KEY' > ~/.config/opencode/alpha_vantage_key.txt
+export ALPHA_VANTAGE_API_KEY='YOUR_KEY'
+echo 'YOUR_FMP_KEY' > ~/.config/opencode/fmp_api_key.txt
 ```
+
+`scripts/decrypt_secrets.sh` writes `~/.config/opencode/fmp_api_key.txt`
+(required) and `~/.config/opencode/alpha_vantage_key.txt` (optional, only when
+the encrypted bundle holds the key). Both files have mode `600`. The trading
+MCP server reads them through `TRADING_FMP_API_KEY_FILE` and
+`TRADING_AV_API_KEY_FILE`, declared in `config/opencode.json`. The server never
+logs the file content.
 
 ### 8. Restart opencode
 

@@ -13,6 +13,7 @@ trades/*
 # API keys (non committare)
 *.env
 fmp_api_key.txt
+alpha_vantage_key.txt
 # ── Encrypted secrets: the .enc file IS committed, the plaintext IS NOT ──
 config/secrets.env
 *.env.dec

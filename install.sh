@@ -269,6 +269,28 @@ install_vscode_layer() {
     fi
 }
 
+install_headroom_proxy_service() {
+    say "Headroom proxy service (systemd user unit):"
+    if ! $WITH_MCP; then
+        say "  SKIP  headroom-proxy.service (--no-mcp)"
+        return 0
+    fi
+    local headroom_bin="$HOME/.local/share/opencode/headroom-venv/bin/headroom"
+    if [[ ! -x "$headroom_bin" ]]; then
+        say "  SKIP  headroom-proxy.service ($headroom_bin not found)"
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        warn "systemctl not found: start '$headroom_bin proxy' manually"
+        return 0
+    fi
+    local unit_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    link "$REPO_DIR/vscode/systemd/headroom-proxy.service" "$unit_dir/headroom-proxy.service"
+    run systemctl --user daemon-reload || warn "systemctl --user daemon-reload failed"
+    run systemctl --user enable --now headroom-proxy.service \
+        || warn "could not enable headroom-proxy.service"
+}
+
 install_systemd_sync() {
     $WITH_SYSTEMD || return 0
     say "Automatic VS Code sync (systemd user units):"
@@ -323,5 +345,6 @@ install_opencode_layer
 setup_mcp_runtimes
 check_trading_server
 install_vscode_layer
+install_headroom_proxy_service
 install_systemd_sync
 print_summary
