@@ -170,15 +170,21 @@ def compute_sentiment_6d(
         if news_score is not None:
             subs["web_news"] = news_score
             detail_parts.append(f"News: {news_detail}")
+        else:
+            detail_parts.append(f"News unavailable: {news_detail}")
         if wsb_hotlist is None:
             wsb_hotlist = fetch_wsb_hotlist(timeout=5)
-    if wsb_hotlist and symbol:
+    if symbol and wsb_hotlist:
         from trading_mcp.analysis.sentiment_web import compute_social_sentiment  # pylint: disable=import-outside-toplevel
 
         social_score, social_detail = compute_social_sentiment(symbol, wsb_hotlist)
         if social_score is not None:
             subs["social_media"] = social_score
             detail_parts.append(f"Social: {social_detail}")
+        else:
+            detail_parts.append(f"Social unavailable: {social_detail}")
+    elif fetch_news and symbol:
+        detail_parts.append("Social unavailable: No WSB data")
 
     known = {k: v for k, v in subs.items() if v is not None}
     mass = sum(WEIGHTS[k] for k in known)

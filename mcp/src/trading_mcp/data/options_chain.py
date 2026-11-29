@@ -107,6 +107,20 @@ def _save_cached_chain(ticker: str, expiry: str | None, data: dict[str, Any]) ->
         logger.warning("Failed to save options cache for %s: %s", ticker, e)
 
 
+def _session_date(chain_as_of: Any, ticker: str) -> date:
+    """Trading session date of the chain; falls back to the exchange date."""
+    if isinstance(chain_as_of, datetime):
+        return chain_as_of.date()
+    if isinstance(chain_as_of, date):
+        return chain_as_of
+    if isinstance(chain_as_of, str) and chain_as_of.strip():
+        try:
+            return datetime.fromisoformat(chain_as_of.strip().replace("Z", "+00:00")).date()
+        except ValueError:
+            pass
+    return mcal.exchange_today(ticker)
+
+
 def fetch_options_chain(  # pylint: disable=too-many-locals,too-many-return-statements,too-many-branches,too-many-statements
     ticker: str,
     expiry: str | None = None,
@@ -214,10 +228,12 @@ def fetch_options_chain(  # pylint: disable=too-many-locals,too-many-return-stat
 
     # Persist fresh ~30d ATM IV and enrich with stored 1Y IV rank/percentile
     atm_iv = iv_metrics.get("atm_iv")
-    ex_today = mcal.exchange_today(ticker)
+    atm_iv_value = float(atm_iv) if atm_iv is not None else None
+    chain_as_of = getattr(chain, "as_of", None)
+    session_date = _session_date(chain_as_of, ticker)
     if not chain_stale and atm_iv is not None and 20 <= dte_days <= 45:
-        iv_history.record(ticker, ex_today, float(atm_iv), source=backend_source)
-    rank_info = iv_history.rank(ticker, float(atm_iv) if atm_iv is not None else None, today=ex_today)
+        iv_history.record(ticker, session_date, float(atm_iv), source=backend_source)
+    rank_info = iv_history.rank(ticker, atm_iv_value, today=session_date)
     if rank_info.iv_rank is not None:
         iv_metrics["iv_rank"] = rank_info.iv_rank
     if rank_info.iv_percentile is not None:
