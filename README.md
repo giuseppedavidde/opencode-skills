@@ -9,6 +9,8 @@ opencode-skills/
 ├── install.sh                  # Single installer: opencode + VS Code (run this one)
 ├── install.py                  # Compatibility wrapper: runs install.sh
 ├── install-vscode.py           # VS Code layer generator (install.sh calls it)
+├── install-claude.py           # Claude Code layer generator (install.sh calls it)
+├── claude/                     # Claude Code model tiers (models.json) and tests
 ├── vscode/                     # VS Code templates, hooks, models.json, tests, docs
 ├── config/
 │   ├── AGENTS.md               # Global rules referencing skills
@@ -248,6 +250,42 @@ See [`vscode/README.md`](vscode/README.md) for the agent models, the
 delegation rules (a subagent cannot start a subagent in VS Code), the hooks, and
 the limitations. Start a **new chat** after installing so VS Code discovers the
 new skills and agents.
+
+## Claude Code
+
+`./install.sh` also generates the Claude Code layer at user scope (`~/.claude/`),
+so Claude Code uses the same agents, skills and MCP servers. Subagents run in
+their own context on a cheaper model and return a short answer, which saves
+tokens in the main session.
+
+```bash
+python3 install-claude.py                       # done by ./install.sh (skip with --no-claude)
+python3 install-claude.py --verify              # exit 1 = drift
+python3 install-claude.py --dry-run -v
+python3 install-claude.py --workspace /path/to/project   # one project: .claude/ and .mcp.json
+```
+
+| opencode | Claude Code (user scope) |
+|----------|---------|
+| `skills/<name>/SKILL.md` | `~/.claude/skills/<name>` (symlink) |
+| `agents/<name>.md` | `~/.claude/agents/<name>.md` (generated subagent) |
+| `agents/router.md` | `~/.claude/skills/router/SKILL.md` (on demand; the main session is the router) |
+| `command/<name>.md` | `~/.claude/commands/<name>.md` (`/read-chunk`, `/routing-stats`, `/token-stats`) |
+| `config/AGENTS.md` | `~/.claude/opencode-skills.md`, imported by a managed block in `~/.claude/CLAUDE.md` |
+| `config/opencode.json` → `mcp` | `~/.claude.json` → `mcpServers` (headroom, trading, rea, browse) |
+| `vscode/hooks/*.py` | `~/.claude/settings.json` → `hooks` (verifica-gate, routing, bootstrap, digest, graphify) |
+
+Models ([`claude/models.json`](claude/models.json)): subagents use **Sonnet 5.5 with
+effort `low`** for elementary operations. `coder-planner`, `vscode-ext-planner`
+and `trade` use **Opus 5.5 with effort `medium`**. Move an agent to another
+tier in `claude/models.json`, then rerun `./install.sh`.
+
+Rules: use one scope (user or project), because Claude Code reads both. The
+installer overwrites only files with the `opencode-skills: managed file`
+marker, keeps your other hooks and MCP servers, and backs up a file that you
+force-replace. A subagent cannot start another subagent: the main session
+chains `coder-planner` → `coder` and follows `## DELEGA` lines. Restart Claude
+Code after an install.
 
 ## Writing directive — ASD-STE100
 

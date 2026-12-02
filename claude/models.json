@@ -1,0 +1,13 @@
+{
+  "_comment": "Tiers for Claude Code subagents. 'agents' picks a tier per agent; 'default_tier' covers the rest. Rerun ./install.sh after an edit.",
+  "tiers": {
+    "light": { "model": "claude-sonnet-5-5", "effort": "low" },
+    "heavy": { "model": "claude-opus-5-5", "effort": "medium" }
+  },
+  "default_tier": "light",
+  "agents": {
+    "coder-planner": "heavy",
+    "vscode-ext-planner": "heavy",
+    "trade": "heavy"
+  }
+}

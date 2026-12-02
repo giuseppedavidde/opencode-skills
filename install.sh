@@ -20,6 +20,7 @@ PYTHON="${PYTHON:-$(command -v python3 || true)}"
 FORCE=false
 DRY_RUN=false
 WITH_VSCODE=true
+WITH_CLAUDE=true
 WITH_MCP=true
 WITH_REA=false
 WITH_SYSTEMD=false
@@ -35,11 +36,13 @@ Install the opencode-skills workflow for opencode and for VS Code (Copilot):
   2. link skills, agents, commands, config, scripts into $CONFIG_DIR
   3. set up the Python MCP runtimes (headroom, trading)
   4. generate the VS Code layer in ~/.copilot (install-vscode.py --target user)
+  5. generate the Claude Code layer in ~/.claude (install-claude.py)
 
 Options:
   -f, --force        Replace real files that are in the way (backup first)
   -n, --dry-run      Print the plan; change nothing
       --no-vscode    Do not generate the VS Code layer
+      --no-claude    Do not generate the Claude Code layer (~/.claude)
       --no-mcp       Do not set up the MCP runtimes (headroom, trading)
       --with-rea     Also set up the rea MCP (Node.js >= 22, separate repo)
       --with-systemd Regenerate the VS Code layer automatically after edits
@@ -53,6 +56,7 @@ while [[ $# -gt 0 ]]; do
         -f|--force) FORCE=true ;;
         -n|--dry-run) DRY_RUN=true ;;
         --no-vscode) WITH_VSCODE=false ;;
+        --no-claude) WITH_CLAUDE=false ;;
         --no-mcp) WITH_MCP=false ;;
         --with-rea) WITH_REA=true ;;
         --with-systemd) WITH_SYSTEMD=true ;;
@@ -269,6 +273,25 @@ install_vscode_layer() {
     fi
 }
 
+install_claude_layer() {
+    say "Claude Code layer (~/.claude):"
+    if ! $WITH_CLAUDE; then
+        say "  SKIP  Claude Code layer (--no-claude)"
+        return
+    fi
+    if [[ -z "$PYTHON" ]]; then
+        warn "python3 not found: Claude Code layer not installed"
+        return
+    fi
+    local args=()
+    $FORCE && args+=(--force)
+    $DRY_RUN && args+=(--dry-run)
+    $WITH_MCP || args+=(--no-mcp)
+    if ! "$PYTHON" "$REPO_DIR/install-claude.py" "${args[@]}"; then
+        warn "install-claude.py failed"
+    fi
+}
+
 install_headroom_proxy_service() {
     say "Headroom proxy service (systemd user unit):"
     if ! $WITH_MCP; then
@@ -330,6 +353,8 @@ Steps that the installer cannot do for you:
        rea:     ./install.sh --with-rea
        browse:  curl -fsSL https://opencode.ai/browse/install | bash
   5. Optional check:  python3 install-vscode.py --verify --target user
+                      python3 install-claude.py --verify
+  6. Claude Code: restart it; agents, skills and MCP servers load at start
 
 Rerun ./install.sh after a git pull or after you move this repository.
 EOF
@@ -345,6 +370,7 @@ install_opencode_layer
 setup_mcp_runtimes
 check_trading_server
 install_vscode_layer
+install_claude_layer
 install_headroom_proxy_service
 install_systemd_sync
 print_summary
